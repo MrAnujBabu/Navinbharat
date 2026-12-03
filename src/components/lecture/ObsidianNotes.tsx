@@ -20,7 +20,7 @@ import {
   CheckCircle,
   AlertCircle
 } from 'lucide-react';
-import { supabase } from '../../integrations/supabase/client';
+import { supabase } from "@/lib/db";
 import { useToast } from '../../hooks/use-toast';
 import DOMPurify from 'dompurify';
 

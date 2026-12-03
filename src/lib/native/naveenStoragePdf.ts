@@ -1,6 +1,6 @@
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { requestPdfViaNativeHttp } from "../nativePdfHttp";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { supabaseFunctionsUrl, supabaseRuntimeKey } from "@/integrations/supabase/runtime";
 
 // The storage site moved: storage-naveenbharat-recording.vercel.app now

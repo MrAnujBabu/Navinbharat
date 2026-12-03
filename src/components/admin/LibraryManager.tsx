@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { supabase } from "../../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { useConfirm } from "@/components/admin/ConfirmDialog";
 import {
   detectFileType,
@@ -611,7 +611,7 @@ function LibraryManagerImpl({ coursesList }: LibraryManagerProps) {
                               setEditMaterialData({
                                 title: m.title,
                                 description: m.description || "",
-                                file_url: m.file_url,
+                                file_url: m.file_url as never,
                               });
                             }}
                           >
@@ -817,7 +817,7 @@ function LibraryManagerImpl({ coursesList }: LibraryManagerProps) {
                               setEditingNoteId(n.id);
                               setEditNoteData({
                                 title: n.title,
-                                pdf_url: n.pdf_url,
+                                pdf_url: n.pdf_url as never,
                               });
                             }}
                           >

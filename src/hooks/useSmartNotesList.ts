@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { captureException } from "../lib/sentry";
 
 export interface SmartNoteRow {

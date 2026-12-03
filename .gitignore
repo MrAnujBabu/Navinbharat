@@ -30,14 +30,3 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-
-# Local env (publishable keys only — see .env.example)
-.env
-.env.local
-!.env.example
-
-# Playwright
-/test-results/
-/playwright-report/
-/blob-report/
-/.playwright/

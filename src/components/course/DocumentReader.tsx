@@ -783,7 +783,7 @@ const DocumentReader = memo(
             type="button"
             aria-label="Show reader controls"
             onClick={showChrome}
-            className="absolute top-0 left-0 right-0 h-9 z-40 bg-transparent safe-area-top flex items-start justify-center pt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="absolute top-0 left-0 right-0 h-9 z-40 bg-transparent safe-area-top flex items-start justify-center pt-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             {/* Visible grabber. The old strip was 6px and invisible, sitting
                 under the Android status bar, so students could not find the
@@ -809,7 +809,7 @@ const DocumentReader = memo(
             "absolute left-3 z-50 inline-flex items-center justify-center",
             "h-11 w-11 rounded-full bg-video-scrim/55 text-video-scrim-foreground backdrop-blur-md",
             "shadow-lg ring-1 ring-white/20 active:scale-95 transition-all",
-            "hover:bg-video-scrim/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+            "hover:bg-video-scrim/70 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary",
             // Fade slightly when the header is visible so it doesn't overlap
             // the header's own back button, but never disappears.
             chromeVisible ? "opacity-0 pointer-events-none" : "opacity-100"

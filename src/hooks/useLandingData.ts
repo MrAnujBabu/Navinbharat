@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { getCached, setCached, TTL } from "@/lib/ttlCache";
 
 const STATS_KEY = "landing:stats:v1";

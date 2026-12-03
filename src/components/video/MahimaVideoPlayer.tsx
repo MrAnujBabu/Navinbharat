@@ -404,7 +404,7 @@ const MahimaVideoPlayer: React.FC<MahimaVideoPlayerProps> = ({ videoUrl, onEnded
           <button
             type="button"
             aria-label={controlsVisible ? "Hide controls" : "Show controls"}
-            className="absolute inset-0 z-10 w-full h-full bg-transparent cursor-pointer focus:outline-none"
+            className="absolute inset-0 z-10 w-full h-full bg-transparent cursor-pointer focus:outline-hidden"
             onClick={(e) => { e.stopPropagation(); toggleControls(); }}
             style={{ WebkitTapHighlightColor: 'transparent', touchAction: 'manipulation' }}
           />

@@ -1,3 +1,4 @@
+import { invokeFunction } from "@/lib/invokeFunction";
 /**
  * Lesson download queue — purely on-device.
  *
@@ -11,7 +12,7 @@
  * Wi-Fi-only toggle persisted in Capacitor Preferences (key
  * `downloads.wifiOnly`, default ON to protect student data plans).
  */
-import { supabase } from '@/integrations/supabase/client';
+import { supabase } from "@/lib/db";
 
 export type DownloadStatus = 'queued' | 'downloading' | 'paused' | 'done' | 'failed';
 
@@ -113,7 +114,7 @@ const openNative = async (): Promise<NativeImpl> => {
   const setWifiOnly = async (on: boolean) => { await Preferences.set({ key: WIFI_ONLY_KEY, value: on ? '1' : '0' }); };
 
   const fetchSignedUrl = async (lessonId: string): Promise<string> => {
-    const { data, error } = await supabase.functions.invoke('get-lesson-url', { body: { lessonId } });
+    const { data, error } = await invokeFunction('get-lesson-url', { body: { lessonId } });
     if (error) throw error;
     const d = (data ?? {}) as { url?: string; signedUrl?: string };
     const url = d.url ?? d.signedUrl;

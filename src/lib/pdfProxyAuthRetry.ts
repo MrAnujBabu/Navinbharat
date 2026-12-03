@@ -20,7 +20,7 @@
  * No behaviour change on 2xx responses — the first fetch is returned
  * untouched.
  */
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { addBreadcrumb } from "./sentry";
 
 const PDF_PROXY_RE = /\/pdf-proxy(?:\?|$)/i;

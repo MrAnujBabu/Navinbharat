@@ -1,7 +1,7 @@
 import { User } from "lucide-react";
 import { HamburgerIcon } from "../icons/HamburgerIcon";
 import { Button } from "../ui/button";
-import { Link } from "react-router-dom";
+import { Link } from "@/lib/router-compat";
 import { useAuth } from "../../contexts/AuthContext";
 import { useIsMobile } from "../../hooks/use-mobile";
 import { selectionHaptic } from "@/lib/native/haptics";

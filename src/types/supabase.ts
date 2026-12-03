@@ -3,7 +3,7 @@
  * All components/hooks should import types from this file
  */
 
-import type { Database } from '../integrations/supabase/types';
+import type { Database } from "@/types/source-database";
 
 // === ROLE TYPES ===
 export type AppRole = 'admin' | 'teacher' | 'student';

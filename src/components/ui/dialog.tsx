@@ -73,7 +73,7 @@ const DialogContent = React.forwardRef<
             "absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-lg",
             "text-foreground/60 transition-colors duration-150",
             "hover:bg-muted/60 hover:text-foreground",
-            "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
             "disabled:pointer-events-none",
           )}
         >

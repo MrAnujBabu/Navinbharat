@@ -31,7 +31,7 @@
  */
 import { recoverEnrollmentDetailed, type RecoverOutcome } from "@/utils/paymentApi";
 import { markEnrollmentChanged } from "@/lib/enrollmentFreshness";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 
 /**
  * Delay BEFORE each attempt, in ms. Attempt times: 0, 5s, 17s, 47s, 107s, …

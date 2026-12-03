@@ -145,7 +145,7 @@ export default function AutoScrollSheet({
         data-testid="autoscroll-sheet"
         tabIndex={-1}
         onKeyDown={onSheetKeyDown}
-        className="flex w-full max-w-sm flex-col overflow-hidden rounded-t-2xl bg-card shadow-xl outline-none sm:rounded-2xl max-h-[85dvh] [@media(max-height:520px)]:h-full [@media(max-height:520px)]:max-h-none [@media(max-height:520px)]:max-w-xs [@media(max-height:520px)]:rounded-none [@media(max-height:520px)]:rounded-l-2xl"
+        className="flex w-full max-w-sm flex-col overflow-hidden rounded-t-2xl bg-card shadow-xl outline-hidden sm:rounded-2xl max-h-[85dvh] [@media(max-height:520px)]:h-full [@media(max-height:520px)]:max-h-none [@media(max-height:520px)]:max-w-xs [@media(max-height:520px)]:rounded-none [@media(max-height:520px)]:rounded-l-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="shrink-0 px-5 pt-2">
@@ -369,7 +369,7 @@ export default function AutoScrollSheet({
                             setCustomText(e.target.value);
                             setDwell({ pages: parsePageList(e.target.value) });
                           }}
-                          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-base outline-none transition-colors focus:border-primary"
+                          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-base outline-hidden transition-colors focus:border-primary"
                         />
                         <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
                           {dwell?.pages?.length
@@ -395,7 +395,7 @@ export default function AutoScrollSheet({
                             setRouteText(e.target.value);
                             setDwell({ route: parseRouteList(e.target.value) });
                           }}
-                          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-base outline-none transition-colors focus:border-primary"
+                          className="w-full rounded-lg border border-border bg-background px-3 py-2 text-base outline-hidden transition-colors focus:border-primary"
                         />
                         <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
                           {routeStops.length > 1
@@ -444,7 +444,7 @@ export default function AutoScrollSheet({
                             placeholder="From"
                             value={shuffleFromText}
                             onChange={(e) => setShuffleFromText(e.target.value)}
-                            className="w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-base outline-none transition-colors focus:border-primary"
+                            className="w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-base outline-hidden transition-colors focus:border-primary"
                           />
                           <span className="text-xs text-muted-foreground">–</span>
                           <label htmlFor="nb-shuffle-to" className="sr-only">
@@ -458,7 +458,7 @@ export default function AutoScrollSheet({
                             placeholder={pageCount ? String(pageCount) : "To"}
                             value={shuffleToText}
                             onChange={(e) => setShuffleToText(e.target.value)}
-                            className="w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-base outline-none transition-colors focus:border-primary"
+                            className="w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-base outline-hidden transition-colors focus:border-primary"
                           />
                         </div>
 
@@ -539,7 +539,7 @@ export default function AutoScrollSheet({
                                 setShufflePrefs({ sessionLimit: Number.isFinite(n) && n > 0 ? n : 0 });
                               }}
                               onBlur={() => applyShuffle()}
-                              className="w-24 rounded-lg border border-border bg-background px-3 py-2 text-base outline-none transition-colors focus:border-primary"
+                              className="w-24 rounded-lg border border-border bg-background px-3 py-2 text-base outline-hidden transition-colors focus:border-primary"
                             />
                           </div>
 

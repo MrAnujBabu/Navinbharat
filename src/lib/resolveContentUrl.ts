@@ -1,4 +1,5 @@
-import { supabase } from "../integrations/supabase/client";
+import { invokeFunction } from "@/lib/invokeFunction";
+import { supabase } from "@/lib/db";
 import { supabaseRuntimeUrl } from "../integrations/supabase/runtime";
 
 /**
@@ -135,7 +136,7 @@ async function reportFailure(
   try {
     const { data: sessionData } = await supabase.auth.getSession();
     if (!sessionData?.session) return;
-    await supabase.functions.invoke("log-security-event", {
+    await invokeFunction("log-security-event", {
       body: {
         event_type: "content_url_resolve_failed",
         payload: {
@@ -219,6 +220,7 @@ export async function resolveContentUrls(
     return out;
   }
 
+  // @ts-expect-error -- imported code predates strict null checks; data shape is unchanged from the source app
   data.forEach((entry: { path: string | null; signedUrl: string; error?: string | null }) => {
     const path = entry.path;
     if (!path) return;

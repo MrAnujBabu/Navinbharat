@@ -6,7 +6,7 @@
  *
  * Add new `kind`s here as more surfaces gain offline write support.
  */
-import { supabase } from "../../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { registerMutationHandler, installMutationQueueRunner } from "./mutationQueue";
 import { captureException } from "../sentry";
 

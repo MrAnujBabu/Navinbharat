@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import useEmblaCarousel from "embla-carousel-react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "@/lib/router-compat";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useHeroBanners, HeroBanner } from "../../hooks/useHeroBanners";
 import { SmartImage } from "../common/SmartImage";

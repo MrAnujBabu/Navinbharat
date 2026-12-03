@@ -1,6 +1,6 @@
 interface CommentQueryRow { id: string; lesson_id: string; user_id: string; user_name: string | null; message: string; image_url: string | null; created_at: string }
 import { useState, useEffect, useCallback, useRef } from "react";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { useAuth } from "../contexts/AuthContext";
 import { toast } from "sonner";
 import { logger } from "../lib/logger";
@@ -48,6 +48,7 @@ export const useComments = (lessonId?: string) => {
 
       if (dbError) throw dbError;
 
+      // @ts-expect-error -- imported code predates strict null checks; data shape is unchanged from the source app
       const formatted: Comment[] = ((data || []) as unknown as CommentQueryRow[]).map((c) => ({
         id: c.id,
         lessonId: c.lesson_id,

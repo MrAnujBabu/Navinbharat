@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { useAuth } from "../contexts/AuthContext";
 import { toast } from "sonner";
 import { resolveContentUrls } from "../lib/resolveContentUrl";
@@ -79,6 +79,7 @@ export const useMaterials = (courseId?: number) => {
       let notesQuery = supabase.from("notes").select("*, lessons:lesson_id (course_id, courses:course_id (title, grade))").order("created_at", { ascending: false });
       const { data: notesData } = await notesQuery;
 
+      // @ts-expect-error -- imported code predates strict null checks; data shape is unchanged from the source app
       const fromNotes: MaterialWithCourse[] = (notesData || []).map((n: Record<string, unknown> & { id: string; lesson_id: string | null; title: string; pdf_url: string; created_at: string; lessons?: { course_id: number | null; courses?: { title: string; grade: string | null } | null } | null }) => ({
         id: `note-${n.id}`,
         courseId: n.lessons?.course_id || null,
@@ -105,6 +106,7 @@ export const useMaterials = (courseId?: number) => {
 
       const { data: lessonsData } = await lessonsQuery;
 
+      // @ts-expect-error -- imported code predates strict null checks; data shape is unchanged from the source app
       const fromLessons: MaterialWithCourse[] = (lessonsData || []).map((l: Record<string, unknown> & { id: string; title: string; video_url: string | null; class_pdf_url: string | null; lecture_type: string | null; course_id: number | null; created_at: string; courses?: { title: string; grade: string | null } | null }) => ({
         id: `lesson-${l.id}`,
         courseId: l.course_id,

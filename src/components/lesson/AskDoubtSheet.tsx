@@ -549,7 +549,7 @@ export const AskDoubtSheet = ({
                 rows={2}
                 disabled={chatBusy}
                 inputMode="text"
-                className="mt-2 w-full resize-none bg-transparent text-base outline-none placeholder:text-foreground/40 max-h-40 py-1 leading-relaxed"
+                className="mt-2 w-full resize-none bg-transparent text-base outline-hidden placeholder:text-foreground/40 max-h-40 py-1 leading-relaxed"
               />
               <div className="flex items-center justify-between pt-1">
                 <button

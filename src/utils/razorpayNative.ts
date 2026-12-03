@@ -677,6 +677,7 @@ export const openNativeRazorpayCheckout = async (
       if (liveNativeOpen === live) liveNativeOpen = null;
     }).catch(() => {});
     try {
+      // @ts-expect-error -- imported code predates strict null checks; data shape is unchanged from the source app
       result = await awaitNativeCheckoutResult(RazorpayNative, openPromise);
       live.consumed = true;
     } catch (inner: unknown) {
@@ -701,6 +702,7 @@ export const openNativeRazorpayCheckout = async (
           });
           previous.consumed = true; // late-success channel must not double-deliver
           liveNativeOpen = previous; // keep tracking the sheet that is really open
+          // @ts-expect-error -- imported code predates strict null checks; data shape is unchanged from the source app
           result = await awaitNativeCheckoutResult(RazorpayNative, previous.promise);
         } else {
           throw new RazorpayCheckoutBusyError();

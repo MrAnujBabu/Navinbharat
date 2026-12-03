@@ -1,6 +1,7 @@
+import { invokeFunction } from "@/lib/invokeFunction";
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { supabase } from "../../integrations/supabase/client";
+import { useNavigate } from "@/lib/router-compat";
+import { supabase } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { Skeleton } from "../ui/skeleton";
 import { ChevronRight, GraduationCap, Users, BookOpen, ShieldCheck, MessageCircleQuestion } from "lucide-react";
@@ -34,7 +35,7 @@ const AdminOverview = () => {
         // anon/authenticated EXECUTE is revoked on the get_platform_stats RPC
         // (linter 0028), so go through the platform-stats edge function which
         // uses service_role internally and returns aggregate counts only.
-        const { data, error } = await supabase.functions.invoke("platform-stats", { method: "GET" });
+        const { data, error } = await invokeFunction("platform-stats", { method: "GET" });
         if (!mounted.current) return;
         if (error) throw error;
         setStats((data ?? {}) as PlatformStats);

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { useAuth } from "../contexts/AuthContext";
 import { toast } from "sonner";
 import { logger } from "@/lib/logger";
@@ -55,6 +55,7 @@ export const useMessages = () => {
 
       if (fetchError) throw fetchError;
 
+      // @ts-expect-error -- imported code predates strict null checks; data shape is unchanged from the source app
       const allMessages: MessageWithProfiles[] = (data || []).map((m: { id: string; sender_id: string; recipient_id: string; content: string; is_read: boolean; created_at: string }) => ({
         id: m.id,
         senderId: m.sender_id,

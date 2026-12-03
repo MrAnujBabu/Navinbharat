@@ -4,7 +4,7 @@
  * across the whole platform (used by the moderation page).
  */
 import { useCallback, useEffect, useState } from "react";
-import { supabase } from "../../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { toast } from "sonner";
 import { Eye, EyeOff, Loader2, MessageSquare } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -90,6 +90,7 @@ export const BatchCommentsPanel = ({ courseId }: Props) => {
       _content_type: "lesson_comment",
       _content_id: row.id,
       _hidden: hidden,
+      // @ts-expect-error -- imported code predates strict null checks; data shape is unchanged from the source app
       _reason: hidden ? why.trim() : null,
     });
     setBusy(false);

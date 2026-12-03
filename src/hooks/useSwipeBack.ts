@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate, useLocation } from "@/lib/router-compat";
 import { useNavigationHistory } from "../contexts/NavigationHistoryContext";
 import { resolveBackTarget, EXIT_ROUTES } from "../config/backNavigation";
 

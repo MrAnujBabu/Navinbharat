@@ -1,5 +1,6 @@
+import { invokeFunction } from "@/lib/invokeFunction";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 
 export interface PlatformStats {
   total_students: number;
@@ -28,7 +29,7 @@ export const usePlatformStats = () => {
   const q = useQuery({
     queryKey: ["platform_stats"],
     queryFn: async (): Promise<PlatformStats> => {
-      const { data, error } = await supabase.functions.invoke("platform-stats", { method: "GET" });
+      const { data, error } = await invokeFunction("platform-stats", { method: "GET" });
       if (error) throw error;
       return data as PlatformStats;
     },

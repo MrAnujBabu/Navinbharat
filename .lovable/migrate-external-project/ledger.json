@@ -1,0 +1,114 @@
+[
+  {
+    "capability": "code: ~90 screens, components, hooks, offline/PDF/video libraries",
+    "source": "Vite + React 18 SPA (react-router-dom, Tailwind v3)",
+    "outcome": "migrate to TanStack Start routes, client-rendered",
+    "status": "in_progress",
+    "next_action": "home page verified in browser; other routes unverified; type errors remain until database types exist"
+  },
+  {
+    "capability": "schema: 75 tables, enums, functions, triggers, RLS, pgvector",
+    "source": "Supabase (supabase/schema-package-runnable.sql + 310 migrations)",
+    "outcome": "keep in the user's external Supabase project (user decision 2026-12-03); nothing loaded into Lovable Cloud",
+    "status": "accepted",
+    "next_action": "none; schema stays in place"
+  },
+  {
+    "capability": "records",
+    "source": "Supabase project of the source app",
+    "outcome": "stay in the external Supabase project",
+    "status": "accepted",
+    "next_action": "none"
+  },
+  {
+    "capability": "auth identities",
+    "source": "Supabase Auth (email/password, phone OTP via MSG91, Google)",
+    "outcome": "stay in the external Supabase project; existing passwords and sessions keep working",
+    "status": "accepted",
+    "next_action": "connect the app to the external project, then verify sign-in"
+  },
+  {
+    "capability": "authorization (user_roles, has_role, admin/teacher/student, account block)",
+    "source": "schema",
+    "outcome": "stays with the external schema (user_roles, has_role)",
+    "status": "accepted",
+    "next_action": "verify after connection"
+  },
+  {
+    "capability": "uploaded file bytes (avatars, lecture-pdfs, course-materials, notes, receipts, etc.)",
+    "source": "Supabase Storage + Bunny CDN + Telegram storage",
+    "outcome": "stay in the external Supabase storage buckets; Bunny preserved",
+    "status": "accepted",
+    "next_action": "verify after connection"
+  },
+  {
+    "capability": "server functions (45 edge functions)",
+    "source": "supabase/functions",
+    "outcome": "ported to TanStack server routes (/api/functions/v1/<name>) because edge functions are not supported here",
+    "status": "in_progress",
+    "next_action": "verify each against live database and provider keys; update Razorpay webhook URL to /api/public/functions/v1/razorpay-webhook at cutover"
+  },
+  {
+    "capability": "payments: Razorpay orders, verification, subscriptions, refunds, webhooks",
+    "source": "Razorpay",
+    "outcome": "preserve provider and account",
+    "status": "pending",
+    "next_action": "secrets RAZORPAY_KEY_ID/KEY_SECRET/WEBHOOK_SECRET; update webhook URL in Razorpay dashboard at cutover"
+  },
+  {
+    "capability": "AI: chatbot, doubt resolver, video summary, embeddings",
+    "source": "Lovable AI Gateway + Gemini",
+    "outcome": "preserve via Lovable AI Gateway",
+    "status": "pending",
+    "next_action": "verify after deploy"
+  },
+  {
+    "capability": "external providers: Zoom, Bunny CDN, MSG91 SMS, Firecrawl, Crawl4AI, YouTube, Sentry",
+    "source": "edge functions",
+    "outcome": "preserve",
+    "status": "pending",
+    "next_action": "secrets requested before verification"
+  },
+  {
+    "capability": "schedules: settle-pending-payments cron",
+    "source": "pg_cron migration",
+    "outcome": "recreate",
+    "status": "pending",
+    "next_action": "create schedule after functions deploy"
+  },
+  {
+    "capability": "native Android app (Capacitor, APK CI, native Razorpay plugin)",
+    "source": "android/, capacitor.config.ts, .github/workflows",
+    "outcome": "blocked: this project cannot hold a native mobile app; source kept under migration-source/",
+    "status": "blocked",
+    "next_action": "user decides how to keep shipping the APK"
+  },
+  {
+    "capability": "PWA service worker + manifest",
+    "source": "public/sw.js, src/lib/registerSW.ts",
+    "outcome": "migrate",
+    "status": "pending",
+    "next_action": "verify on published site"
+  },
+  {
+    "capability": "tests (84 unit tests, e2e, maestro)",
+    "source": "src/test, e2e, .maestro",
+    "outcome": "kept under migration-source/, not yet ported",
+    "status": "pending",
+    "next_action": "port to new routing"
+  },
+  {
+    "capability": "cutover",
+    "source": "existing published site + Razorpay/Play Store links",
+    "outcome": "pending",
+    "status": "pending",
+    "next_action": "get external Supabase URL + publishable key from user; point src/lib/db.ts at it"
+  },
+  {
+    "capability": "verification",
+    "source": "-",
+    "outcome": "-",
+    "status": "pending",
+    "next_action": "build, routes, CRUD, auth"
+  }
+]

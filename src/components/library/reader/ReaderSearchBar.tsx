@@ -98,7 +98,7 @@ export default function ReaderSearchBar({ onSearch, onJump, onClose, topOffset, 
           enterKeyHint="search"
           placeholder="Search in document"
           aria-label="Search in document"
-          className="min-w-0 flex-1 bg-transparent px-2 py-2 text-base outline-none placeholder:text-muted-foreground"
+          className="min-w-0 flex-1 bg-transparent px-2 py-2 text-base outline-hidden placeholder:text-muted-foreground"
         />
         <span className="shrink-0 px-1 text-xs tabular-nums text-muted-foreground" aria-live="polite">
           {busy ? "…" : searched ? (matches.length ? `${index + 1}/${matches.length}` : "0/0") : ""}

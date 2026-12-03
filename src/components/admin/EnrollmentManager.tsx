@@ -6,7 +6,7 @@
  * state ticks. Behavior is unchanged.
  */
 import { memo, useEffect, useState } from "react";
-import { supabase } from "../../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { toast } from "sonner";
 import { Loader2, Plus, Search, Trash2, UserCheck } from "lucide-react";
 import { Button } from "../ui/button";

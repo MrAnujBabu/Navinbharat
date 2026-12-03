@@ -99,7 +99,7 @@ const LectureCardImpl = ({
         className={cn(
         "nb-tap flex items-center gap-3 px-4 py-3 rounded-xl bg-card border border-border/50 cursor-pointer",
         "transition-all hover:bg-muted/40 hover:border-border active:scale-[0.99]",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
         isLocked && "opacity-60"
       )}>
         <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0", typeBadgeClass[lectureType] ?? typeBadgeClass.VIDEO)}>
@@ -145,7 +145,7 @@ const LectureCardImpl = ({
         className={cn(
           "nb-tap group relative bg-card rounded-2xl border border-border/60 p-3 cursor-pointer transition-all",
           "hover:shadow-md hover:border-primary/40 active:scale-[0.995]",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+          "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
           isLocked && "opacity-60"
         )}
       >
@@ -236,7 +236,7 @@ const LectureCardImpl = ({
       className={cn(
         "nb-tap relative bg-card rounded-2xl border border-border/60 p-3 cursor-pointer transition-all",
         "hover:shadow-md hover:border-border active:scale-[0.995]",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+        "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
         isLocked && "opacity-60"
       )}>
 

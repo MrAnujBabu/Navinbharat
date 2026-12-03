@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { supabase } from "../../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";

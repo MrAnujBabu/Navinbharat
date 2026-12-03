@@ -5,7 +5,7 @@ import { Input } from "../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { toast } from "../ui/use-toast";
 import { ArrowRight } from "lucide-react";
-import { supabase } from "../../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 
 const grades = ["11", "12", "Dropper"];
 

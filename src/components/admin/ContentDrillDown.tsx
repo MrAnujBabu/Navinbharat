@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { supabase } from "../../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -182,7 +182,7 @@ const ContentDrillDown = ({ coursesList, onNavigateToUpload, onRefresh }: Conten
         query = query.eq("chapter_id", activeChapterId);
       }
       const { data } = await query.order("position", { ascending: true });
-      setLessons(data || []);
+      setLessons((data || []) as never);
       setLoading(false);
     };
     fetch();
@@ -283,7 +283,7 @@ const ContentDrillDown = ({ coursesList, onNavigateToUpload, onRefresh }: Conten
       toast.success("Renamed!");
       setEditingChapterId(null);
       if (isSubChapter) {
-        const { data } = await supabase.from("chapters").select("*").eq("parent_id", selectedChapterId).order("position");
+        const { data } = await supabase.from("chapters").select("*").eq("parent_id", selectedChapterId as never).order("position");
         setSubChapters(data || []);
       } else {
         const { data } = await supabase.from("chapters").select("*").eq("course_id", selectedCourseId!).is("parent_id", null).order("position");
@@ -336,7 +336,7 @@ const ContentDrillDown = ({ coursesList, onNavigateToUpload, onRefresh }: Conten
       setNewSubFolderCode("");
       setNewSubFolderIcon("");
       setShowCreateSubFolder(false);
-      const { data } = await supabase.from("chapters").select("*").eq("parent_id", selectedChapterId).order("position");
+      const { data } = await supabase.from("chapters").select("*").eq("parent_id", selectedChapterId as never).order("position");
       setSubChapters(data || []);
       onRefresh();
     }
@@ -813,7 +813,7 @@ const ContentDrillDown = ({ coursesList, onNavigateToUpload, onRefresh }: Conten
                         <Button size="icon" variant="ghost" className="h-9 w-9 sm:h-7 sm:w-7 sm:opacity-60 sm:group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); handleReorderChapter(ch.id, "down", chapters, false); }} disabled={index === chapters.length - 1}>
                           <ArrowDown className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                         </Button>
-                        <Button size="icon" variant="ghost" aria-label="Edit chapter" className="h-9 w-9 sm:h-7 sm:w-7 sm:opacity-60 sm:group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); setEditingChapterId(ch.id); setEditChapterTitle(ch.title); setEditChapterCode(ch.code); }}>
+                        <Button size="icon" variant="ghost" aria-label="Edit chapter" className="h-9 w-9 sm:h-7 sm:w-7 sm:opacity-60 sm:group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); setEditingChapterId(ch.id); setEditChapterTitle(ch.title); setEditChapterCode(ch.code as never); }}>
                           <Edit2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                         </Button>
                         <Button size="icon" variant="ghost" aria-label="Delete chapter" className="h-9 w-9 sm:h-7 sm:w-7 text-destructive sm:opacity-60 sm:group-hover:opacity-100 transition-opacity" onClick={(e) => { e.stopPropagation(); handleDeleteChapter(ch.id); }}>
@@ -963,7 +963,7 @@ const ContentDrillDown = ({ coursesList, onNavigateToUpload, onRefresh }: Conten
                       <Button size="icon" variant="ghost" className="h-9 w-9 sm:h-7 sm:w-7 sm:opacity-60 sm:group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); handleReorderChapter(sc.id, "down", subChapters, true); }} disabled={idx === subChapters.length - 1}>
                         <ArrowDown className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                       </Button>
-                      <Button size="icon" variant="ghost" aria-label="Edit chapter" className="h-9 w-9 sm:h-7 sm:w-7 sm:opacity-60 sm:group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); setEditingChapterId(sc.id); setEditChapterTitle(sc.title); setEditChapterCode(sc.code); }}>
+                      <Button size="icon" variant="ghost" aria-label="Edit chapter" className="h-9 w-9 sm:h-7 sm:w-7 sm:opacity-60 sm:group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); setEditingChapterId(sc.id); setEditChapterTitle(sc.title); setEditChapterCode(sc.code as never); }}>
                         <Edit2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                       </Button>
                       <Button size="icon" variant="ghost" aria-label="Delete chapter" className="h-9 w-9 sm:h-7 sm:w-7 text-destructive sm:opacity-60 sm:group-hover:opacity-100 transition-opacity" onClick={(e) => { e.stopPropagation(); handleDeleteChapter(sc.id); }}>
@@ -1192,13 +1192,13 @@ const ContentDrillDown = ({ coursesList, onNavigateToUpload, onRefresh }: Conten
                           <p className="font-medium text-sm truncate max-w-[250px]">{l.title}</p>
                         </TableCell>
                         <TableCell>
-                          <Badge variant="secondary" className={cn("text-[10px] px-1.5 py-0.5", typeColor(l.lecture_type))}>
+                          <Badge variant="secondary" className={cn("text-[10px] px-1.5 py-0.5", typeColor(l.lecture_type as never))}>
                             {l.lecture_type}
                           </Badge>
                         </TableCell>
                         <TableCell>
                           <button
-                            onClick={() => handleToggleLock(l.id, l.is_locked)}
+                            onClick={() => handleToggleLock(l.id, l.is_locked as never)}
                             className={cn("p-1 rounded", l.is_locked ? "text-destructive" : "text-green-600")}
                             title={l.is_locked ? "Locked — click to unlock" : "Unlocked — click to lock"}
                             aria-label={l.is_locked ? `Unlock lesson ${l.title}` : `Lock lesson ${l.title}`}
@@ -1256,8 +1256,8 @@ const ContentDrillDown = ({ coursesList, onNavigateToUpload, onRefresh }: Conten
                               />
                             </div>
                           )}
-                          <div className={cn("p-2 rounded shrink-0", typeColor(l.lecture_type))}>
-                            {typeIcon(l.lecture_type)}
+                          <div className={cn("p-2 rounded shrink-0", typeColor(l.lecture_type as never))}>
+                            {typeIcon(l.lecture_type as never)}
                           </div>
                           <div className="min-w-0">
                             <p className="font-medium text-sm truncate">{l.title}</p>
@@ -1270,7 +1270,7 @@ const ContentDrillDown = ({ coursesList, onNavigateToUpload, onRefresh }: Conten
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
                           <button
-                            onClick={() => handleToggleLock(l.id, l.is_locked)}
+                            onClick={() => handleToggleLock(l.id, l.is_locked as never)}
                             className={cn("min-h-11 min-w-11 inline-flex items-center justify-center rounded-md hover:bg-muted", l.is_locked ? "text-destructive" : "text-green-600")}
                             aria-label={l.is_locked ? `Unlock lesson ${l.title}` : `Lock lesson ${l.title}`}
                           >

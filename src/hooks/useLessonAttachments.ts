@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { toast } from "sonner";
 import { isGoogleDocs, isGoogleDrive, isNotion } from "@/lib/pdfViewerUrl";
 import { reportError } from "../lib/sentry";

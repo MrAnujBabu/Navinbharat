@@ -1,4 +1,5 @@
-import { supabase } from "../integrations/supabase/client";
+import { invokeFunction } from "@/lib/invokeFunction";
+import { supabase } from "@/lib/db";
 import { reportError } from "./sentry";
 
 export interface BunnyUploadResult {
@@ -29,7 +30,7 @@ export const uploadToBunnyCdn = async (
     new Uint8Array(arrayBuffer).reduce((data, byte) => data + String.fromCharCode(byte), "")
   );
 
-  const { data, error } = await supabase.functions.invoke("bunny-cdn", {
+  const { data, error } = await invokeFunction("bunny-cdn", {
     body: {
       action: "upload",
       fileName: filePath,
@@ -54,7 +55,7 @@ export const uploadToBunnyCdn = async (
  * List files in a Bunny.net storage zone folder.
  */
 export const listBunnyFiles = async (folder: string = ""): Promise<BunnyVideoInfo[]> => {
-  const { data, error } = await supabase.functions.invoke("bunny-cdn", {
+  const { data, error } = await invokeFunction("bunny-cdn", {
     body: { action: "list", folder },
   });
 
@@ -66,7 +67,7 @@ export const listBunnyFiles = async (folder: string = ""): Promise<BunnyVideoInf
  * Get the CDN playback URL for a Bunny.net file.
  */
 export const getBunnyCdnUrl = async (fileName: string): Promise<string | null> => {
-  const { data, error } = await supabase.functions.invoke("bunny-cdn", {
+  const { data, error } = await invokeFunction("bunny-cdn", {
     body: { action: "stream-url", fileName },
   });
 

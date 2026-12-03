@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams } from "@/lib/router-compat";
 import { toast } from "sonner";
 import { recoverEnrollment } from "@/utils/paymentApi";
 import { logger } from "@/lib/logger";

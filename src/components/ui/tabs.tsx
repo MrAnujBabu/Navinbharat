@@ -60,7 +60,7 @@ export const TabsTrigger = ({
       }}
       data-state={isActive ? "active" : "inactive"}
       className={cn(
-        "inline-flex items-center justify-center whitespace-nowrap rounded-full px-3 h-7 text-sm transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
+        "inline-flex items-center justify-center whitespace-nowrap rounded-full px-3 h-7 text-sm transition-all duration-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
         isActive
           ? "bg-background text-foreground font-medium shadow-[0_1px_2px_rgba(0,0,0,0.08),0_1px_1px_rgba(0,0,0,0.04)]"
           : "text-foreground/60 hover:text-foreground/80",
@@ -79,7 +79,7 @@ export const TabsContent = React.forwardRef<HTMLDivElement, { value: string; chi
     if (!context) throw new Error("TabsContent must be used within Tabs");
     if (context.activeTab !== value) return null;
     return (
-      <div ref={ref} className={cn("mt-2 ring-offset-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-950 focus-visible:ring-offset-2 animate-in fade-in-0 zoom-in-95 duration-200", className)}>
+      <div ref={ref} className={cn("mt-2 ring-offset-white focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-gray-950 focus-visible:ring-offset-2 animate-in fade-in-0 zoom-in-95 duration-200", className)}>
         {children}
       </div>
     );

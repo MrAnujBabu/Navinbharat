@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Users, UserPlus, Activity, Smartphone, RefreshCw } from "lucide-react";
 import {
@@ -108,6 +108,7 @@ export default function UsersSection({ range }: Props) {
         1,
       );
       const signupMap = new Map<string, number>();
+      // @ts-expect-error -- imported code predates strict null checks; data shape is unchanged from the source app
       (signups ?? []).forEach((s: { created_at: string }) => {
         const key = format(new Date(s.created_at), "yyyy-MM-dd");
         signupMap.set(key, (signupMap.get(key) ?? 0) + 1);

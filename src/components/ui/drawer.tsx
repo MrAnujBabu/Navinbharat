@@ -43,7 +43,7 @@ const DrawerContent = React.forwardRef<
           // on the GPU (transform-only), and hint the browser ahead of time.
           // Safe-area: honour the home indicator via env(safe-area-inset-bottom)
           // with an 8px minimum so the grabber never sits flush on the notch.
-          "fixed inset-x-0 bottom-0 z-[70] flex h-auto flex-col rounded-t-2xl border border-border/60 bg-background outline-none shadow-[0_-8px_32px_-12px_rgba(0,0,0,0.25)]",
+          "fixed inset-x-0 bottom-0 z-[70] flex h-auto flex-col rounded-t-2xl border border-border/60 bg-background outline-hidden shadow-[0_-8px_32px_-12px_rgba(0,0,0,0.25)]",
           "[will-change:transform] [transform:translateZ(0)] [backface-visibility:hidden] [contain:layout_paint]",
           "pb-[max(env(safe-area-inset-bottom,0px),8px)] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]",
           className,

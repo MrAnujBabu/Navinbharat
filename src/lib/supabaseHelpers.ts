@@ -4,9 +4,9 @@
  * Includes timeout, retry, and abort logic for reliability
  */
 
-import { supabase } from '../integrations/supabase/client';
+import { supabase } from "@/lib/db";
 import type { UserProfile, AppRole, Course, Lesson, Student, Enrollment } from '../types/supabase';
-import type { Database, TablesInsert, TablesUpdate } from '../integrations/supabase/types';
+import type { Database, TablesInsert, TablesUpdate } from "@/types/source-database";
 import { logger } from "@/lib/logger";
 
 type PublicTable = keyof Database['public']['Tables'];

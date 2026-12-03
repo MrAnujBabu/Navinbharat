@@ -1,5 +1,5 @@
 import { ChevronLeft } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "@/lib/router-compat";
 import { cn } from "../../lib/utils";
 import { useNavigationHistory } from "../../contexts/NavigationHistoryContext";
 import { selectionHaptic } from "../../lib/native/haptics";
@@ -57,7 +57,7 @@ export const BackButton = ({
         "transition-colors duration-150",
         toneClasses,
         "[@media(hover:none)]:active:opacity-80",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
         className,
       )}
     >

@@ -1,6 +1,6 @@
 interface BatchQueryRow { id: number; title: string; grade: string | null; image_url: string | null }
 import { createContext, useContext, useState, useEffect, useMemo, ReactNode, useCallback } from "react";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { useAuth } from "./AuthContext";
 import { safeGet, safeSet, safeRemove } from "../lib/storage";
 import { logger } from "../lib/logger";

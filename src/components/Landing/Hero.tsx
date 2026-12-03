@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { Button } from "../ui/button";
 import { ArrowRight, ArrowUpRight, CheckCircle2 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link } from "@/lib/router-compat";
 import { tapHaptic, selectionHaptic } from "@/lib/native/haptics";
 
 export interface HeroData {

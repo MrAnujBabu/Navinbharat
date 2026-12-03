@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { enqueueMutation } from "../lib/offline/mutationQueue";
 import { captureException } from "../lib/sentry";
 

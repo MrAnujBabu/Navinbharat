@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { toast } from "sonner";
 import { useAuth } from "../contexts/AuthContext";
 import coursePlaceholder from "../assets/thumbnails/course-default.svg";
@@ -43,8 +43,8 @@ function mapCourse(c: CourseQueryRow): Course {
     description: c.description,
     grade: c.grade,
     price: c.price,
-    imageUrl: c.image_url,
-    thumbnailUrl: c.thumbnail_url,
+    imageUrl: c.image_url as never,
+    thumbnailUrl: c.thumbnail_url as never,
     createdAt: c.created_at,
   };
 }
@@ -75,7 +75,7 @@ export const useCourses = () => {
         .limit(60); // Bandwidth cap — landing/list surface never renders more than ~60 cards.
 
       if (dbError) throw dbError;
-      const mapped = (data || []).map(mapCourse);
+      const mapped = ((data || []) as never[]).map(mapCourse);
       // Resolve legacy `/object/public/content/...` URLs to signed URLs
       // (bucket is now private). Batched into ONE storage round-trip instead
       // of 2N sequential ones. Best-effort; falls back to placeholder.
@@ -107,7 +107,7 @@ export const useCourses = () => {
         .single();
 
       if (dbError || !data) return null;
-      const c = mapCourse(data);
+      const c = mapCourse(data as never);
       return {
         ...c,
         imageUrl: await resolveContentUrl(c.imageUrl),
@@ -130,7 +130,7 @@ export const useCourses = () => {
         .order("created_at", { ascending: false });
 
       if (dbError) throw dbError;
-      return (data || []).map(mapCourse);
+      return ((data || []) as never[]).map(mapCourse);
     } catch (err: unknown) {
       logger.error("Error fetching courses by grade:", err);
       return [];
@@ -155,7 +155,7 @@ export const useCourses = () => {
       if (dbError) throw dbError;
       toast.success("Course created");
       invalidateCache(CACHE_KEY); await fetchCourses(true);
-      return mapCourse(data);
+      return mapCourse(data as never);
     } catch (err: unknown) {
       logger.error("Error creating course:", err);
       toast.error(err instanceof Error ? err.message : String(err) || "Failed to create course");

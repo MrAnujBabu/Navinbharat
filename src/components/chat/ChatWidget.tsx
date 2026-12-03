@@ -1,6 +1,7 @@
+import { invokeFunction } from "@/lib/invokeFunction";
 import { useState, useRef, useEffect, useCallback, forwardRef } from "react";
 import { Markdown } from "../Markdown";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation } from "@/lib/router-compat";
 import { useAuth } from "../../contexts/AuthContext";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -291,7 +292,7 @@ const ChatWidget = forwardRef<HTMLDivElement>(() => {
       const ext = file.name.split(".").pop();
       const path = `chat-doubts/${user?.id || "anon"}/${Date.now()}.${ext}`;
 
-      const { supabase } = await import("../../integrations/supabase/client");
+      const { supabase } = await import("@/lib/db");
       const { data, error } = await supabase.storage
         .from("chat-attachments")
         .upload(path, file, { cacheControl: "3600", upsert: false });
@@ -353,8 +354,8 @@ const ChatWidget = forwardRef<HTMLDivElement>(() => {
         fullMsg = `${msg ? msg + "\n\n" : ""}[Student ne ek PDF document upload kiya hai: ${filePublicUrl}]\nIs document ke baare mein help karein.`;
       }
 
-      const { supabase } = await import("../../integrations/supabase/client");
-      const invoke = () => supabase.functions.invoke("chatbot", {
+      const { supabase } = await import("@/lib/db");
+      const invoke = () => invokeFunction("chatbot", {
         body: { message: fullMsg, history, sessionId },
       });
       let { data, error } = await invoke();
@@ -369,7 +370,7 @@ const ChatWidget = forwardRef<HTMLDivElement>(() => {
         ({ data, error } = await invoke());
       }
       if (error) {
-        // supabase.functions.invoke only exposes the HTTP status/body on
+        // invokeFunction only exposes the HTTP status/body on
         // FunctionsHttpError. Without reading it, every server-side failure
         // (429 / 402 / gateway 403) collapsed into the generic "Failed to
         // send a request to the Edge Function" string and the user always saw
@@ -448,8 +449,8 @@ const ChatWidget = forwardRef<HTMLDivElement>(() => {
     setMessages(prev => prev.map(m => m.id === msgId ? { ...m, feedbackGiven: rating } : m));
 
     try {
-      const { supabase } = await import("../../integrations/supabase/client");
-      const { error } = await supabase.functions.invoke("chatbot", {
+      const { supabase } = await import("@/lib/db");
+      const { error } = await invokeFunction("chatbot", {
         body: {
           message: "_feedback_",
           feedback: {

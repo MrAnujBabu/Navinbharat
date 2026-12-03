@@ -13,7 +13,7 @@ import { supabaseFunctionsUrl } from "@/integrations/supabase/runtime";
 // already proven to work in every environment (preview, web, native WebView).
 const functionUrl = (name: string): string => supabaseFunctionsUrl(name);
 
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { isNcertUrl, normalizeNcertUrl } from "./ncertLinks";
 
 /**

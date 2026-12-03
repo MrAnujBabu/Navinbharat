@@ -44,7 +44,7 @@ function Chip({
       className={cn(
         "inline-flex items-center gap-1.5 h-7 px-3 rounded-full whitespace-nowrap shrink-0",
         "text-xs transition-colors duration-150",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
         active
           ? "bg-foreground text-background font-medium"
           : "border border-border/60 bg-background text-foreground/70 hover:bg-muted/60 hover:text-foreground",

@@ -73,7 +73,7 @@ export function usePersonalLibrary(parent_id: string | null = null) {
     }
   }, [parent_id]);
 
-  const refreshRef = useRef<typeof refresh>();
+  const refreshRef = useRef<typeof refresh>(undefined);
   refreshRef.current = refresh;
 
 
@@ -135,7 +135,7 @@ export function useFolderItems(folder_id: string | null, sort: ItemSort = "manua
   const inflightRef = useRef(false);
   const pendingRef = useRef(false);
   const missedRef = useRef(false);
-  const refreshRef = useRef<() => Promise<void>>();
+  const refreshRef = useRef<() => Promise<void>>(undefined);
 
   const refresh = useCallback(async () => {
     if (!folder_id) {

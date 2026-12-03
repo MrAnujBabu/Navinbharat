@@ -27,7 +27,7 @@ function getDsn(): string | undefined {
 async function fetchTracesSampleRate(): Promise<number> {
   const FALLBACK = 0.1;
   try {
-    const { supabase } = await import("@/integrations/supabase/client");
+    const { supabase } = await import("@/lib/db");
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 2500);
     const { data, error } = await supabase

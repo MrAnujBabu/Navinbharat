@@ -1,4 +1,4 @@
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 
 /**
  * The `lecture-pdfs` bucket is private (RLS-gated by enrollment). Historical

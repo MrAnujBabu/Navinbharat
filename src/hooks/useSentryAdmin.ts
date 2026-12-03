@@ -1,9 +1,10 @@
+import { invokeFunction } from "@/lib/invokeFunction";
 /**
  * Thin client for the `sentry-report` edge function. Keeps every network
  * concern (auth header, error shape, loading flags) out of the pages.
  */
 import { useCallback, useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { triageAll, summarize, type SentryIssue, type TriagedIssue, type TriageSummary } from "@/lib/sentryTriage";
 
 export type StatsPeriod = "24h" | "7d" | "14d" | "30d";
@@ -11,7 +12,7 @@ export type StatsPeriod = "24h" | "7d" | "14d" | "30d";
 type InvokeBody = Record<string, unknown>;
 
 async function callSentry<T>(body: InvokeBody): Promise<T> {
-  const { data, error } = await supabase.functions.invoke("sentry-report", { body });
+  const { data, error } = await invokeFunction("sentry-report", { body });
   if (error) {
     // supabase-js hides the JSON body on non-2xx; surface whatever we can.
     const detail = (data as { error?: string; details?: string } | null);
