@@ -174,7 +174,7 @@ const SeekBar = memo(({
       onKeyDown={handleKeyDown}
       className={cn(
         "relative h-10 md:h-8 cursor-pointer touch-none select-none flex items-center group/seek",
-        "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:rounded-full",
+        "focus:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:rounded-full",
         className
       )}
     >

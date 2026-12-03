@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { supabase } from '@/integrations/supabase/client';
+import { supabase } from "@/lib/db";
 import { useAuth } from '@/contexts/AuthContext';
 import { reportError } from '@/lib/sentry';
 import type { SubscriptionPlanSlug } from '@/data/subscriptionPlans';

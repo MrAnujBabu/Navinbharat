@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 
 /**
  * Bulk-fetch attachment counts for many lessons in one query.

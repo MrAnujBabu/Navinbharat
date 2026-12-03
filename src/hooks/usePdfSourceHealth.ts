@@ -8,7 +8,7 @@
  * flight so auditing a large course stays cheap on a mid-range WebView.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import {
   archiveOrgPdfProxyUrl,
   extractNotionPageId,

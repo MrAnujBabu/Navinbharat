@@ -9,7 +9,7 @@
  * "saved" but the file never appeared in Downloads. We now route through
  * saveAndIndexDownload() which is the same pipeline /downloads uses.
  */
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { saveAndIndexDownload } from "@/services/savedDownloads";
 import type { DownloadRecord } from "@/lib/indexedDB";
 

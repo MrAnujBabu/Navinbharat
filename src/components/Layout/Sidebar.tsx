@@ -3,7 +3,7 @@ import { X, Home, BookOpen, Users, Calendar, FileText, MessageCircle, Settings, 
 import { GraduationCap } from "lucide-react";
 import { Button } from "../ui/button";
 import { cn } from "../../lib/utils";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "@/lib/router-compat";
 import { useAuth } from "../../contexts/AuthContext";
 import { toast } from "sonner";
 import { tapHaptic, selectionHaptic } from "@/lib/native/haptics";

@@ -619,7 +619,7 @@ export default function NotesPanel({ itemId, title, onOpenLink, keyboardInset = 
                 if (e.key === "Escape") setAskVault(false);
               }}
               placeholder="Vault, e.g. Naveen Bharat"
-              className="min-w-0 flex-1 rounded-lg border bg-background px-2.5 py-1.5 text-base outline-none focus:ring-2 focus:ring-ring"
+              className="min-w-0 flex-1 rounded-lg border bg-background px-2.5 py-1.5 text-base outline-hidden focus:ring-2 focus:ring-ring"
             />
             <Button size="sm" className="h-8" disabled={!vaultInput.trim()} onClick={() => void confirmVault()}>
               Save
@@ -636,7 +636,7 @@ export default function NotesPanel({ itemId, title, onOpenLink, keyboardInset = 
               if (e.key === "Escape") setAskVault(false);
             }}
             placeholder="Folder (optional), e.g. PDF Notes"
-            className="mt-2 w-full rounded-lg border bg-background px-2.5 py-1.5 text-base outline-none focus:ring-2 focus:ring-ring"
+            className="mt-2 w-full rounded-lg border bg-background px-2.5 py-1.5 text-base outline-hidden focus:ring-2 focus:ring-ring"
           />
           <p className="mt-1.5 text-[11px] text-muted-foreground">
             Note yahan jayega:{" "}
@@ -697,7 +697,7 @@ export default function NotesPanel({ itemId, title, onOpenLink, keyboardInset = 
             }}
             spellCheck={false}
             placeholder="Yahan likho… **bold**, *italic*, [[wikilinks]] se PDFs jodo"
-            className="h-full min-h-[40vh] w-full resize-none border-0 bg-transparent px-4 py-3 text-base leading-relaxed outline-none placeholder:text-muted-foreground/70"
+            className="h-full min-h-[40vh] w-full resize-none border-0 bg-transparent px-4 py-3 text-base leading-relaxed outline-hidden placeholder:text-muted-foreground/70"
           />
         )}
       </div>

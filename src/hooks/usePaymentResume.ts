@@ -19,7 +19,7 @@
  *      open is another chance to reconcile.
  */
 import { useEffect, useRef } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "@/lib/router-compat";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { clearPendingPayment, readPendingPayment } from "@/lib/pendingPayment";

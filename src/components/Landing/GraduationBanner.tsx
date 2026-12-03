@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "@/lib/router-compat";
 import { Button } from "../ui/button";
 import { ArrowRight } from "lucide-react";
 import { usePlatformStats } from "../../hooks/usePlatformStats";

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, ReactNode } from "react";
-import { useLocation, useNavigationType } from "react-router-dom";
+import { useLocation, useNavigationType } from "@/lib/router-compat";
 
 /**
  * Tracks the user's real navigation trail so that back buttons (Android

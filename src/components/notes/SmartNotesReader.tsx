@@ -78,7 +78,7 @@ function EditableTitle({ value, canEdit, onSave }: { value: string; canEdit: boo
           if (e.key === "Enter") void commit();
           if (e.key === "Escape") { setEditing(false); setDraft(value); }
         }}
-        className="min-w-0 flex-1 truncate rounded-md border border-primary/40 bg-background px-2 py-1 text-sm font-semibold outline-none"
+        className="min-w-0 flex-1 truncate rounded-md border border-primary/40 bg-background px-2 py-1 text-sm font-semibold outline-hidden"
       />
     );
   }

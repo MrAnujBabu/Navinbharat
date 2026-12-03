@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { useAuth } from "@/contexts/AuthContext";
 import { recoverEnrollment } from "@/utils/paymentApi";
 import { addBreadcrumb, reportError } from "@/lib/sentry";

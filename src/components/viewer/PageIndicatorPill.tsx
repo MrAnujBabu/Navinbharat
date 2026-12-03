@@ -494,7 +494,7 @@ export default function PageIndicatorPill({
               void tapHaptic("light");
               step(-1);
             }}
-            className={`flex flex-1 items-center justify-center rounded-l-xl outline-none transition-[color,background-color,opacity] duration-150 focus-visible:bg-background/20 active:bg-background/25 ${
+            className={`flex flex-1 items-center justify-center rounded-l-xl outline-hidden transition-[color,background-color,opacity] duration-150 focus-visible:bg-background/20 active:bg-background/25 ${
               direction === "up" ? "opacity-100" : "opacity-55"
             }`}
           >
@@ -508,7 +508,7 @@ export default function PageIndicatorPill({
               void tapHaptic("light");
               step(1);
             }}
-            className={`flex flex-1 items-center justify-center rounded-l-xl outline-none transition-[color,background-color,opacity] duration-150 focus-visible:bg-background/20 active:bg-background/25 ${
+            className={`flex flex-1 items-center justify-center rounded-l-xl outline-hidden transition-[color,background-color,opacity] duration-150 focus-visible:bg-background/20 active:bg-background/25 ${
               direction === "down" ? "opacity-100" : "opacity-55"
             }`}
           >
@@ -535,7 +535,7 @@ export default function PageIndicatorPill({
           onPointerCancel={endDrag}
           onLostPointerCapture={releaseDrag}
           style={{ touchAction: "none" }}
-          className="flex select-none items-center px-2.5 text-xs font-medium leading-none tabular-nums outline-none focus-visible:bg-background/20"
+          className="flex select-none items-center px-2.5 text-xs font-medium leading-none tabular-nums outline-hidden focus-visible:bg-background/20"
         >
           {label}
         </span>

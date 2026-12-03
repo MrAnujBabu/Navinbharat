@@ -1,6 +1,7 @@
+import { invokeFunction } from "@/lib/invokeFunction";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { friendlyAiError, isAiKeyFailure } from "@/lib/aiErrorMessage";
 
 
@@ -64,7 +65,7 @@ export function useLessonChat(
       const chapterNow = chapters.find((c) => c.id === currentLesson.chapter_id) || null;
 
       const doCall = () =>
-        supabase.functions.invoke("resolve-doubt", {
+        invokeFunction("resolve-doubt", {
           body: {
             message,
             history,

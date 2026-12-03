@@ -1,5 +1,6 @@
+import { invokeFunction } from "@/lib/invokeFunction";
 import { useEffect, useRef, useState } from "react";
-import { supabase } from "../../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { Loader2, VideoOff, ExternalLink } from "lucide-react";
 import { Button } from "../ui/button";
 import { logger } from "../../lib/logger";
@@ -56,7 +57,7 @@ const ZoomMeetingEmbed = ({
   useEffect(() => {
     const fetchSignature = async () => {
       try {
-        const { data, error } = await supabase.functions.invoke("get-zoom-signature", {
+        const { data, error } = await invokeFunction("get-zoom-signature", {
           body: { meetingNumber, role },
         });
         if (error) throw new Error(error.message || "Failed to get signature");

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import type { Tables } from "../integrations/supabase/types";
-import { supabase } from "../integrations/supabase/client";
+import type { Tables } from "@/types/source-database";
+import { supabase } from "@/lib/db";
 import { isGoogleDocs, isGoogleDrive, isNotion } from "../lib/pdfViewerUrl";
 import { resolveContentUrl, extractContentPath } from "../lib/resolveContentUrl";
 import { resolveLecturePdfUrl, extractLecturePdfPath } from "../lib/resolveLecturePdfUrl";

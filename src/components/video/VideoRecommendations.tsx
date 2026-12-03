@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { reportError } from "@/lib/sentry";
-import { supabase } from "../../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { Play, Radio, Clock, ChevronRight } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { cn } from "../../lib/utils";

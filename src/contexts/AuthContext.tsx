@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useMemo, ReactNode, useCallback, useRef } from "react";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
 import { queryClient, SELF_PROFILE_KEY } from "../lib/queryClient";
 import { checkPasswordStrength } from "../lib/passwordStrength";

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { reportError } from "@/lib/sentry";
 import { Avatar, AvatarFallback } from '../ui/avatar';
 import { MessageSquare, Send, Heart, AlertTriangle } from 'lucide-react';
-import { supabase } from '../../integrations/supabase/client';
+import { supabase } from "@/lib/db";
 import { useToast } from '../../hooks/use-toast';
 import { formatDistanceToNow } from 'date-fns';
 
@@ -54,7 +54,7 @@ const DiscussionSection: React.FC<DiscussionSectionProps> = ({
           variant: 'destructive',
         });
       } else {
-        setComments(data || []);
+        setComments((data || []) as never);
       }
       
       setIsLoading(false);
@@ -205,7 +205,7 @@ const DiscussionSection: React.FC<DiscussionSectionProps> = ({
             }
           }}
           placeholder="Write Comment"
-          className="flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground outline-none py-2 rounded-xl"
+          className="flex-1 bg-transparent text-base text-foreground placeholder:text-muted-foreground outline-hidden py-2 rounded-xl"
         />
         <button
           onClick={submitComment}

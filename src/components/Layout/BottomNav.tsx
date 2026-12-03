@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate, useLocation } from "@/lib/router-compat";
 import { Home, GraduationCap, BookMarked, Download, User, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { selectionHaptic } from "../../lib/native/haptics";

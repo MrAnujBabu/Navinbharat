@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { reportError } from "@/lib/sentry";
-import { supabase } from "../../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { Button } from "../ui/button";
 import { toast } from "sonner";
 import { Camera, Image as ImageIcon, Trash2, Loader2, X } from "lucide-react";

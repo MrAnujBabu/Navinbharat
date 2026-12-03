@@ -258,7 +258,7 @@ export default function NotionPageRenderer({ url, title, onClose, onReady, onDoc
     // the current access token + anon apikey on every request — otherwise the
     // reader shows "In-app preview unavailable (HTTP 401)".
     const buildAuthHeaders = async (): Promise<Record<string, string>> => {
-      const { supabase } = await import("@/integrations/supabase/client");
+      const { supabase } = await import("@/lib/db");
       const { data } = await supabase.auth.getSession();
       const token = data?.session?.access_token;
       const anonKey = (import.meta as unknown as { env?: Record<string, string> }).env

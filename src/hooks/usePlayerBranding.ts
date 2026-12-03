@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 
 export const PLAYER_INFINITY_MASK_KEY = "player_infinity_mask_enabled";
 export const PLAYER_LABEL_MASK_KEY = "player_label_mask_enabled";

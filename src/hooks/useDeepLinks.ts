@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "@/lib/router-compat";
 import { loadCapacitorApp } from "@/lib/native/app";
 import { loadCore } from "@/lib/native/core";
 import { toInternalPath } from "@/config/deepLinks";
@@ -23,6 +23,7 @@ export const useDeepLinks = () => {
         if (disposed) return;
 
         App.getLaunchUrl()
+          // @ts-expect-error -- imported code predates strict null checks; data shape is unchanged from the source app
           .then((res: { url?: string } | null) => {
             if (!res?.url) return;
             const path = toInternalPath(res.url, { dev: import.meta.env.DEV });

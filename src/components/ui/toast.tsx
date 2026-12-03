@@ -16,7 +16,7 @@ const ToastViewport = React.forwardRef<
   <ToastPrimitives.Viewport
     ref={ref}
     className={cn(
-      "fixed inset-x-0 top-0 z-[100] flex max-h-screen flex-col items-center gap-2 p-4 pt-[max(1rem,env(safe-area-inset-top))] outline-none sm:top-0 sm:right-0 sm:left-auto sm:items-end md:max-w-[420px]",
+      "fixed inset-x-0 top-0 z-[100] flex max-h-screen flex-col items-center gap-2 p-4 pt-[max(1rem,env(safe-area-inset-top))] outline-hidden sm:top-0 sm:right-0 sm:left-auto sm:items-end md:max-w-[420px]",
       className,
     )}
     {...props}
@@ -54,7 +54,7 @@ const ToastAction = React.forwardRef<
   <ToastPrimitives.Action
     ref={ref}
     className={cn(
-      "inline-flex h-8 shrink-0 items-center justify-center rounded-md border bg-transparent px-3 text-sm font-medium ring-offset-background transition-colors group-[.destructive]:border-muted/40 hover:bg-secondary group-[.destructive]:hover:border-destructive/30 group-[.destructive]:hover:bg-destructive group-[.destructive]:hover:text-destructive-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 group-[.destructive]:focus:ring-destructive disabled:pointer-events-none disabled:opacity-50",
+      "inline-flex h-8 shrink-0 items-center justify-center rounded-md border bg-transparent px-3 text-sm font-medium ring-offset-background transition-colors group-[.destructive]:border-muted/40 hover:bg-secondary group-[.destructive]:hover:border-destructive/30 group-[.destructive]:hover:bg-destructive group-[.destructive]:hover:text-destructive-foreground focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2 group-[.destructive]:focus:ring-destructive disabled:pointer-events-none disabled:opacity-50",
       className,
     )}
     {...props}
@@ -69,7 +69,7 @@ const ToastClose = React.forwardRef<
   <ToastPrimitives.Close
     ref={ref}
     className={cn(
-      "absolute right-2 top-2 rounded-full p-1 text-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground focus:outline-none",
+      "absolute right-2 top-2 rounded-full p-1 text-foreground/40 transition-colors hover:bg-muted/60 hover:text-foreground focus:outline-hidden",
       className,
     )}
     toast-close=""

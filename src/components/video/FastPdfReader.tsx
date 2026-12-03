@@ -30,7 +30,7 @@ import { requestPdfViaNativeHttp } from "../../lib/nativePdfHttp";
 import { friendlyPdfErrorMessage } from "../../lib/pdfErrorMessage";
 import { MAX_ZOOM, MIN_ZOOM, clampZoom } from "../../lib/pdfZoom";
 import { probeDriveBlock, drivePreviewFromViewUrl, drivePreviewFromSource } from "../../lib/driveBlockDiagnosis";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { emitPdfLifecycle } from "../../lib/pdfLifecycle";
 import { suppressCrashShield } from "../../lib/crashShield";
 

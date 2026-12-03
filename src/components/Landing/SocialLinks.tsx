@@ -1,6 +1,6 @@
 import { forwardRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "../../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { isNativeSync, openSocialLink } from "@/lib/native/openSocialLink";
 
 const ICON_MAP: Record<string, { label: string; icon: string }> = {

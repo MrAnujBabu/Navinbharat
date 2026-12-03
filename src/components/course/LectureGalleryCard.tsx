@@ -2,7 +2,7 @@ import { Play, FileText, Lock, ClipboardList, CheckCircle2, NotebookPen, BookOpe
 import type { LucideIcon } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { format } from "date-fns";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "@/lib/router-compat";
 import { getLessonThumbnail } from "../../lib/videoUtils";
 import { SmartImage } from "../common/SmartImage";
 interface LectureGalleryCardProps {
@@ -96,7 +96,7 @@ export const LectureGalleryCard = ({
 
       {/* Content */}
       <div
-        className="p-3.5 flex-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
+        className="p-3.5 flex-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring rounded-md"
         role="button"
         tabIndex={0}
         aria-label={title}

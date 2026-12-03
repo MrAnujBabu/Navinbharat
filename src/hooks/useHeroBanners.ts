@@ -1,5 +1,6 @@
+import { invokeFunction } from "@/lib/invokeFunction";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { toast } from "sonner";
 
 export interface HeroBanner {
@@ -128,7 +129,7 @@ export async function importBannerFromUrl(url: string): Promise<string> {
   if (!/^https:\/\//i.test(trimmed)) {
     throw new Error("URL must start with https://");
   }
-  const { data, error } = await supabase.functions.invoke("import-banner-image", {
+  const { data, error } = await invokeFunction("import-banner-image", {
     body: { url: trimmed },
   });
   if (error) throw new Error(error.message || "Import failed");

@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "@/lib/router-compat";
 import { ArrowUpRight, CalendarDays, Clock, Languages, Users } from "lucide-react";
 import { useLandingCourses } from "@/hooks/useLandingCourses";
 import CountdownPill from "./CountdownPill";

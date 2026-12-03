@@ -1,5 +1,5 @@
 import { useMemo, forwardRef } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "@/lib/router-compat";
 import { Mail, Phone, Shield, ArrowUpRight, Target, Youtube, Send } from "lucide-react";
 import logoIcon from "../../assets/branding/nb-badge.webp";
 import { WHATSAPP_NUMBER } from "../common/WhatsAppButton";

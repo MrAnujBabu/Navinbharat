@@ -1,10 +1,11 @@
+import { invokeFunction } from "@/lib/invokeFunction";
 // Centralised payment API helper.
 //
 // Why this exists:
 //   The previous code called `fetch("/api/functions/v1/<fn>")`. That path only
 //   resolved on Replit (Express proxy) and silently returned `index.html`
 //   inside the Capacitor APK — making real-device payments impossible. This
-//   helper uses `supabase.functions.invoke`, which works identically in
+//   helper uses `invokeFunction`, which works identically in
 //   Lovable preview, Vercel/static hosting and the Capacitor WebView.
 //
 // What it adds on top of plain `invoke`:
@@ -15,7 +16,7 @@
 //     UI button stays in a loading state if the edge function never replies.
 //   • Light haptic feedback on success / error (Android + iOS only).
 
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 
@@ -74,9 +75,9 @@ export const invokePaymentFunction = async <T = unknown>(
   });
 
   const invokePromise = (async () => {
-    const { data, error } = await supabase.functions.invoke(name, { body });
+    const { data, error } = await invokeFunction(name, { body });
     if (error) {
-      // supabase.functions.invoke returns FunctionsHttpError | FunctionsRelayError
+      // invokeFunction returns FunctionsHttpError | FunctionsRelayError
       // | FunctionsFetchError — all extend FunctionsError. `context` is the raw
       // Response only on FunctionsHttpError; guard before touching it.
       const { FunctionsHttpError } = await import('@supabase/functions-js');

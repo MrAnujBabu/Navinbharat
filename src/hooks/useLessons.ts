@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback } from "react";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { useAuth } from "../contexts/AuthContext";
 import { toast } from "sonner";
 import { logger } from "@/lib/logger";
 import { getCached, setCached, invalidateCache, TTL } from "@/lib/ttlCache";
-import type { Tables } from "@/integrations/supabase/types";
+import type { Tables } from "@/types/source-database";
 
 const cacheKey = (courseId?: number) => `lessons:course:${courseId ?? "none"}:v2`;
 

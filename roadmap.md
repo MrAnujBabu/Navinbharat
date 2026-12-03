@@ -1,11 +1,10 @@
-# Task roadmap
+# Roadmap — Naveen Bharat migration
 
-- [x] My Library local/offline PDF viewer rebuild
-- [x] Connect GitHub API in new workspace
-- [x] Push rebuild to GitHub and release v1.2.6 APK
-- [x] Add strict APK install validation and publish a fresh replacement release
-- [x] Fix My Library fullscreen chrome, white strip, and floating reader controls
-- [x] Remove the My Library PDF first-paint header/status-bar race permanently
-- [x] Keep local PDFs full-page with a black floor and clear stale left-edge clipping at fit-width
-- [x] Stop Notes opening/keyboard resize blinking; saved notes open in Read mode and keyboard opens only for explicit editing
-- [ ] Verify the Notes fix on the user's real Android phone after installing the next APK
+- [x] Import screens, components and assets; home page renders
+- [x] Port 45 backend functions into the app (not yet verified against a live database)
+- [ ] Point the app at the user's external Supabase project — waits on: project URL and publishable (anon) key from the user
+- [ ] Decide where the 45 backend functions run (already deployed on the external Supabase vs. the ported copies here) — after the app is connected
+- [ ] Verify sign-in, a course flow and one create/edit/delete against the external Supabase — waits on: connection details
+- [ ] Request provider keys (Razorpay, Zoom, Bunny, MSG91, Firecrawl, YouTube, Sentry) — just before verification
+- [ ] Port unit tests in migration-source/src-test to the new routing
+- [ ] Android app (Capacitor) — blocked: this project cannot hold a native app

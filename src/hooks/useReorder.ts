@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { invalidateCache } from "@/lib/ttlCache";
 import { selectionHaptic } from "@/lib/native/haptics";
 import { logger } from "@/lib/logger";

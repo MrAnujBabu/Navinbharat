@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "@/lib/router-compat";
 import { ArrowRight, LogIn } from "lucide-react";
 import { selectionHaptic, tapHaptic } from "@/lib/native/haptics";
 

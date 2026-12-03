@@ -1,5 +1,5 @@
 import { ArrowLeft, ChevronRight, Home } from "lucide-react";
-import { Link, useNavigate, useParams, useLocation } from "react-router-dom";
+import { Link, useNavigate, useParams, useLocation } from "@/lib/router-compat";
 import { cn } from "../../lib/utils";
 import { useNavigationHistory } from "../../contexts/NavigationHistoryContext";
 
@@ -105,7 +105,7 @@ export const Breadcrumbs = ({
           className={cn(
             "shrink-0 inline-flex items-center justify-center h-8 w-8 md:h-9 md:w-9 md:min-h-[44px] md:min-w-[44px] -ml-1 rounded-lg",
             "text-muted-foreground hover:text-primary hover:bg-primary/8",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-1",
+            "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-1",
             "transition-all duration-150 active:scale-95 mr-0.5"
           )}
         >
@@ -170,7 +170,7 @@ export const Breadcrumbs = ({
                   isLast
                     ? "font-semibold text-primary bg-primary/10 ring-1 ring-primary/20"
                     : "text-foreground/80 hover:text-primary hover:bg-primary/8 hover:underline underline-offset-2",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-1",
+                  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-1",
                   "transition-all duration-150 active:scale-95",
                 )}
               >
@@ -188,7 +188,7 @@ export const Breadcrumbs = ({
                 className={cn(
                   "px-2 py-1 rounded-lg inline-flex items-center gap-1.5 max-w-[180px] cursor-pointer",
                   "text-foreground/80 hover:text-primary hover:bg-primary/8 hover:underline underline-offset-2",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-1",
+                  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-1",
                   "transition-all duration-150 active:scale-95",
                 )}
               >

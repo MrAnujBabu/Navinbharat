@@ -1,4 +1,4 @@
-import { supabase } from "./client";
+import { supabase } from "@/lib/db";
 
 type SupabaseRuntimeClient = {
   supabaseUrl?: string;
@@ -15,10 +15,11 @@ const runtimeClient = supabase as unknown as SupabaseRuntimeClient;
  * which otherwise sends a valid session JWT to a different Supabase project
  * and produces a misleading 401.
  */
-export const supabaseRuntimeUrl = runtimeClient.supabaseUrl ?? "https://cmbattmjwriiesibayfk.supabase.co";
+export const supabaseRuntimeUrl = runtimeClient.supabaseUrl ?? "";
 export const supabaseRuntimeKey = runtimeClient.supabaseKey ?? "";
 
 export const supabaseFunctionsUrl = (functionName: string): string => {
-  if (!supabaseRuntimeUrl) throw new Error("Supabase client URL is unavailable");
-  return `${supabaseRuntimeUrl.replace(/\/+$/, "")}/functions/v1/${functionName}`;
+  // Backend functions now run inside this app.
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  return `${origin}/api/functions/v1/${functionName}`;
 };

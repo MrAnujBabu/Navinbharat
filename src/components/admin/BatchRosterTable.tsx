@@ -3,8 +3,8 @@
  * "remove from batch" (enrollment revoke only; the account stays active).
  */
 import { memo, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { supabase } from "../../integrations/supabase/client";
+import { useNavigate } from "@/lib/router-compat";
+import { supabase } from "@/lib/db";
 import { toast } from "sonner";
 import { ChevronRight, Loader2, Search, UserMinus } from "lucide-react";
 import { format } from "date-fns";

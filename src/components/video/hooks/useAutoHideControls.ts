@@ -37,7 +37,7 @@ export function useAutoHideControls({
 }: UseAutoHideControlsOpts) {
   const [visible, setVisible] = useState(true);
   const visibleRef = useRef(true);
-  const timerRef = useRef<ReturnType<typeof setTimeout>>();
+  const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const wasPlayingRef = useRef(isPlaying);
   // Tracks an explicit user hide so transient lock flips (buffering, rotation,
   // playerReady toggling) don't yank the chrome back on without a tap.

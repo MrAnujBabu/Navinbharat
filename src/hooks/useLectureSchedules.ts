@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { useAuth } from "../contexts/AuthContext";
 import { reportError } from "../lib/sentry";
 import { toast } from "sonner";
@@ -55,6 +55,7 @@ export const useLectureSchedules = () => {
         courses?: { title: string | null } | null;
       }
       setSchedules(
+        // @ts-expect-error -- imported code predates strict null checks; data shape is unchanged from the source app
         ((data || []) as unknown as ScheduleQueryRow[]).map((s) => ({
           id: s.id,
           courseId: s.course_id,

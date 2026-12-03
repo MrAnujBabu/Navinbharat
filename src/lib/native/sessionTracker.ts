@@ -1,7 +1,8 @@
+import { invokeFunction } from "@/lib/invokeFunction";
 // Session tracker — wires SIGNED_IN / SIGNED_OUT / heartbeat into the
 // `user_sessions` table via the `manage-session` edge function. Without this,
 // the Admin → Active Sessions panel is always empty.
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 
 // Per-tab storage: sessionStorage is cleared when the tab closes and is not
 // shared across origins/tabs, shrinking the XSS blast radius vs localStorage.
@@ -64,8 +65,7 @@ function startHeartbeat(token: string) {
   stopHeartbeat();
   heartbeatTimer = setInterval(async () => {
     if (!(await hasLiveSession())) return; // avoid 401 when signed out
-    supabase.functions
-      .invoke("manage-session", { body: { action: "heartbeat", session_token: token } })
+    invokeFunction("manage-session", { body: { action: "heartbeat", session_token: token } })
       .catch(() => { /* silent — best-effort */ });
   }, HEARTBEAT_MS);
 }
@@ -82,7 +82,7 @@ export async function startSessionTracking(userId: string): Promise<void> {
   if (inflightCreate) return inflightCreate;
   inflightCreate = (async () => {
     try {
-      const { data, error } = await supabase.functions.invoke("manage-session", {
+      const { data, error } = await invokeFunction("manage-session", {
         body: {
           action: "create",
           device_type: getDeviceType(),
@@ -110,7 +110,7 @@ export async function stopSessionTracking(): Promise<void> {
   if (!(await hasLiveSession())) return;
   try {
     const { token } = JSON.parse(raw) as { token: string };
-    await supabase.functions.invoke("manage-session", {
+    await invokeFunction("manage-session", {
       body: { action: "terminate", session_token: token },
     });
   } catch { /* silent */ }

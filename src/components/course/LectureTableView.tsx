@@ -1,7 +1,7 @@
 import { Play, FileText, BookOpen, Lock, ChevronRight, ClipboardCheck, ClipboardList } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { format } from "date-fns";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "@/lib/router-compat";
 
 interface LectureTableViewProps {
   lessons: {

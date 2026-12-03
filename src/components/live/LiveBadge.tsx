@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { supabase } from "../../integrations/supabase/client";
+import { useNavigate } from "@/lib/router-compat";
+import { supabase } from "@/lib/db";
 import { Button } from "../ui/button";
 import { Radio } from "lucide-react";
 

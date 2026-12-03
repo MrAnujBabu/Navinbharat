@@ -1,5 +1,6 @@
+import { invokeFunction } from "@/lib/invokeFunction";
 import { useEffect, useRef, useState, useCallback } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { ScrollArea } from "../ui/scroll-area";
@@ -38,7 +39,7 @@ const LiveSarthiPanel = ({ sessionId, sessionTitle, sessionDescription, courseTi
   }, [messages, busy]);
 
   const invoke = useCallback(async (text: string, history: Msg[]) => {
-    const call = () => supabase.functions.invoke("resolve-doubt", {
+    const call = () => invokeFunction("resolve-doubt", {
         body: {
           message: text,
           history: history.map((m) => ({ role: m.role, content: m.content })),

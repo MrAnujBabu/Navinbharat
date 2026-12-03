@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useLocation, useNavigationType } from "react-router-dom";
+import { useLocation, useNavigationType } from "@/lib/router-compat";
 
 /**
  * Scroll-to-top on route change.

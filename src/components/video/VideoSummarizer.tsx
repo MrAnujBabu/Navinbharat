@@ -1,8 +1,9 @@
+import { invokeFunction } from "@/lib/invokeFunction";
 import { useState, useEffect } from "react";
 import { reportError } from "@/lib/sentry";
 import { Button } from "../ui/button";
 import { Wand2, Loader2, ChevronDown, ChevronUp, Copy, CheckCircle2, Brain, Globe, Eye, EyeOff } from "lucide-react";
-import { supabase } from "../../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { toast } from "sonner";
 import { Markdown } from "../Markdown";
 
@@ -80,14 +81,14 @@ const VideoSummarizer = ({ videoUrl, lessonTitle, lessonId, lessonDescription, l
       let data: { summary?: string; thinking?: string; sources?: Source[]; error?: string; hasContext?: boolean; contextWarning?: string | null };
 
       if (mode === "deep_search") {
-        const { data: d, error } = await supabase.functions.invoke("deep-search-lecture", {
+        const { data: d, error } = await invokeFunction("deep-search-lecture", {
           body: { query: lessonTitle || videoUrl, lessonId, thinking: thinkingEnabled, description: lessonDescription, overview: lessonOverview },
         });
         if (error) throw error;
         data = d;
       } else {
-        // supabase.functions.invoke — works in native APK without the dev proxy.
-        const { data: d, error } = await supabase.functions.invoke("summarize-video", {
+        // invokeFunction — works in native APK without the dev proxy.
+        const { data: d, error } = await invokeFunction("summarize-video", {
           body: { videoUrl, lessonTitle, lessonId, mode, thinking: thinkingEnabled, description: lessonDescription, overview: lessonOverview },
         });
         if (error) throw new Error(error.message || "Summarize failed");

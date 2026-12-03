@@ -8,7 +8,7 @@ import { useOfflineResolvedUrl } from "../../hooks/useOfflineResolvedUrl";
 import { pushPlayerBusy } from "../../lib/playerBusy";
 import { traceReader } from "../../lib/readerDiagnostics";
 import { isResolvableStorageViewerUrl } from "@/lib/native/naveenStoragePdf";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 
 import NotionPageRenderer from "./NotionPageRenderer";
 import { emitPdfLifecycle, pdfLifecycleMatches } from "../../lib/pdfLifecycle";

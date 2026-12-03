@@ -1,7 +1,7 @@
 import { TELEGRAM_URL } from "@/config/socialLinks";
 import { useState, useEffect } from "react";
 import { reportError } from "@/lib/sentry";
-import { supabase } from "../../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";

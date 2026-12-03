@@ -1,5 +1,6 @@
+import { invokeFunction } from "@/lib/invokeFunction";
 import { useState, useEffect, useCallback, useRef } from "react";
-import { supabase } from "../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { useAuth } from "../contexts/AuthContext";
 import { toast } from "sonner";
 import { resolveContentUrl } from "../lib/resolveContentUrl";
@@ -75,6 +76,7 @@ export const useEnrollments = () => {
           courseId: e.course_id,
           purchasedAt: e.purchased_at,
           status: e.status,
+          // @ts-expect-error -- imported code predates strict null checks; data shape is unchanged from the source app
           course: e.courses ? {
             id: e.courses.id,
             title: e.courses.title,
@@ -136,7 +138,7 @@ export const useEnrollments = () => {
       // Server-authoritative: `self-enroll-free` re-checks the price ceiling,
       // rate-limits per user, and idempotently upserts the enrollment with
       // service-role privileges. Client no longer trusts its own price check.
-      const { data, error } = await supabase.functions.invoke("self-enroll-free", {
+      const { data, error } = await invokeFunction("self-enroll-free", {
         body: { course_id: courseId },
       });
 

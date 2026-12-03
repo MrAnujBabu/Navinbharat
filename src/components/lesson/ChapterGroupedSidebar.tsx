@@ -48,7 +48,7 @@ export function ChapterGroupedSidebar({
       {uncategorized.length > 0 && (
         <div>
           {uncategorized.map((lesson) =>
-            renderLesson(lesson, globalIndexMap.get(lesson.id) ?? 0)
+            renderLesson(lesson, globalIndexMap.get(lesson.id as never) ?? 0)
           )}
         </div>
       )}
@@ -82,7 +82,7 @@ export function ChapterGroupedSidebar({
             {isExpanded && (
               <div>
                 {chLessons.map((lesson) =>
-                  renderLesson(lesson, globalIndexMap.get(lesson.id) ?? 0)
+                  renderLesson(lesson, globalIndexMap.get(lesson.id as never) ?? 0)
                 )}
               </div>
             )}

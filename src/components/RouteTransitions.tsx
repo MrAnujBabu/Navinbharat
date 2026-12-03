@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import { lazyWithRetry } from "../lib/lazyWithRetry";
-import { useLocation } from "react-router-dom";
+import { useLocation } from "@/lib/router-compat";
 
 /**
  * Wrap <Routes> with platform-tuned page transitions:

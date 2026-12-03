@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Paperclip, Loader2, Trash2, ArrowUp, ArrowDown, FileText, FileType2, Image as ImageIcon, Music, Video, File } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { toast } from "sonner";
 import { useLessonAttachments, type LessonAttachment, type LessonAttachmentKind } from "@/hooks/useLessonAttachments";
 

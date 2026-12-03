@@ -19,7 +19,7 @@
  *
  * See docs/PUSH-SETUP.md for the full walkthrough.
  */
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/db";
 
 // Feature flag — flip to true ONLY after google-services.json is in place.
 const PUSH_ENABLED = false;

@@ -1,9 +1,10 @@
+import { invokeFunction } from "@/lib/invokeFunction";
 /**
  * TopicsCovered — Timestamped topics timeline with AI generation.
  * Extracted from LessonView.tsx (MAINT split).
  */
 import { useState, useEffect } from "react";
-import { supabase } from "../../integrations/supabase/client";
+import { supabase } from "@/lib/db";
 import { toast } from "sonner";
 import { Button } from "../ui/button";
 import { ListVideo, Clock, Loader2, Edit2, ChevronDown, ChevronUp, Save } from "lucide-react";
@@ -59,7 +60,7 @@ export function TopicsCovered({ lessonId, overview, isAdmin, onSaved, videoUrl }
     }
     setAiLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke("summarize-video", {
+      const { data, error } = await invokeFunction("summarize-video", {
         body: { videoUrl, lessonTitle: "Generate timestamps", mode: "timestamps" },
       });
       if (error) throw new Error(error.message || "Summarize failed");
@@ -162,7 +163,7 @@ export function TopicsCovered({ lessonId, overview, isAdmin, onSaved, videoUrl }
               <textarea
                 value={editText}
                 onChange={(e) => setEditText(e.target.value)}
-                className="w-full h-40 text-base md:text-xs font-mono border border-border rounded-lg p-2 bg-background text-foreground resize-none focus:outline-none focus:ring-1 focus:ring-primary"
+                className="w-full h-40 text-base md:text-xs font-mono border border-border rounded-lg p-2 bg-background text-foreground resize-none focus:outline-hidden focus:ring-1 focus:ring-primary"
                 placeholder={
                   "0:00:18|Beginning the chapter\n0:02:06|Introduction\n0:07:48|System of Classification"
                 }

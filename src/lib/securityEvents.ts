@@ -1,4 +1,5 @@
-import { supabase } from "@/integrations/supabase/client";
+import { invokeFunction } from "@/lib/invokeFunction";
+import { supabase } from "@/lib/db";
 
 /**
  * Fire-and-forget security event logger.
@@ -19,7 +20,7 @@ export async function logSecurityEvent(
   try {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return; // Anonymous events are not recorded.
-    await supabase.functions.invoke("log-security-event", {
+    await invokeFunction("log-security-event", {
       body: { event_type: eventType, payload },
     });
   } catch (err) {

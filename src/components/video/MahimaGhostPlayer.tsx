@@ -119,7 +119,7 @@ const MahimaGhostPlayer = memo(({
     side: 'left' | 'right'; locked: boolean;
     mode: 'value' | 'seek' | null; startTime: number;
   } | null>(null);
-  const swipeIndicatorTimer = useRef<ReturnType<typeof setTimeout>>();
+  const swipeIndicatorTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // Audit M-1: rAF gate for live swipe-seek postMessage. Without this,
   // holding a horizontal swipe fires 30-60 `sendCommand("seekTo")` per
   // second — the YouTube bridge queues them all and replays a burst on
@@ -129,13 +129,13 @@ const MahimaGhostPlayer = memo(({
 
   // Double-tap state
   const [doubleTapRipple, setDoubleTapRipple] = useState<{ side: 'left' | 'right'; key: number } | null>(null);
-  const doubleTapTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const doubleTapTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastTapRef = useRef<{ time: number; side: 'left' | 'right'; zone: 'edge' | 'center' } | null>(null);
   const touchStartedOnControlRef = useRef(false);
 
   // Long-press 2x speed state
   const [isLongPressSpeed, setIsLongPressSpeed] = useState(false);
-  const longPressTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const longPressSpeedBeforeRef = useRef<number>(1); // speed before long-press
 
   // Rotation state — supports 0, 90, 180, 270 degrees
@@ -269,8 +269,8 @@ const MahimaGhostPlayer = memo(({
   // Refs
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<HTMLIFrameElement>(null);
-  const controlsTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
-  const progressIntervalRef = useRef<ReturnType<typeof setInterval>>();
+  const controlsTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const progressIntervalRef = useRef<ReturnType<typeof setInterval>>(undefined);
   const progressBarRef = useRef<HTMLDivElement>(null);
 
   // Publish the rendered player height as a CSS var on <html> so the inline
@@ -671,7 +671,7 @@ const MahimaGhostPlayer = memo(({
   }, [preventAll]);
 
   // YouTube API message listener
-  const readyFallbackRef = useRef<ReturnType<typeof setTimeout>>();
+  const readyFallbackRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // Unmount hardening (audit C-2, C-3, M-4):
   //  • Blank the YouTube iframe → releases ~50–80 MB of decoded frames on
@@ -1695,7 +1695,7 @@ const MahimaGhostPlayer = memo(({
               {/* Settings gear — speed menu */}
               <div className="relative z-10">
                 <button
-                  className="h-12 w-12 md:h-13 md:w-13 flex items-center justify-center outline-none focus:outline-none pointer-events-auto active:scale-90 transition-transform focus-visible:ring-2 focus-visible:ring-white/80 rounded-md"
+                  className="h-12 w-12 md:h-13 md:w-13 flex items-center justify-center outline-hidden focus:outline-hidden pointer-events-auto active:scale-90 transition-transform focus-visible:ring-2 focus-visible:ring-white/80 rounded-md"
                   onClick={() => {
                     showControlsNow();
                     setShowSpeedMenu(!showSpeedMenu);
@@ -1740,7 +1740,7 @@ const MahimaGhostPlayer = memo(({
 
               {/* Rotate button (above mask) */}
               <button
-                className="h-12 w-12 md:h-13 md:w-13 flex items-center justify-center outline-none focus:outline-none pointer-events-auto active:scale-90 transition-transform relative z-10 focus-visible:ring-2 focus-visible:ring-white/80 rounded-md"
+                className="h-12 w-12 md:h-13 md:w-13 flex items-center justify-center outline-hidden focus:outline-hidden pointer-events-auto active:scale-90 transition-transform relative z-10 focus-visible:ring-2 focus-visible:ring-white/80 rounded-md"
                 onClick={(e) => { e.stopPropagation(); rotateCW(); showControlsNow(); }}
                 title="Rotate screen (90°)"
                 aria-label="Rotate screen"
