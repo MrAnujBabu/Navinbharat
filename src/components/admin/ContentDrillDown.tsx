@@ -105,6 +105,7 @@ const ContentDrillDown = ({ coursesList, onNavigateToUpload, onRefresh }: Conten
   const [editingChapterId, setEditingChapterId] = useState<string | null>(null);
   const [editChapterTitle, setEditChapterTitle] = useState("");
   const [editChapterCode, setEditChapterCode] = useState("");
+  const [editChapterIcon, setEditChapterIcon] = useState("");
 
   // Inline edit state
   const [editingLessonId, setEditingLessonId] = useState<string | null>(null);
@@ -277,6 +278,7 @@ const ContentDrillDown = ({ coursesList, onNavigateToUpload, onRefresh }: Conten
     const { error } = await supabase.from("chapters").update({
       title: editChapterTitle.trim(),
       code: editChapterCode.trim() || editChapterTitle.trim().substring(0, 10).toUpperCase().replace(/\s/g, '-'),
+      thumbnail_url: editChapterIcon.trim() || null,
     }).eq("id", id);
     if (error) toast.error(error.message);
     else {
@@ -777,11 +779,19 @@ const ContentDrillDown = ({ coursesList, onNavigateToUpload, onRefresh }: Conten
                 <SortableCard key={ch.id} id={ch.id} className="w-full p-3 border rounded-xl bg-card hover:border-primary hover:shadow-sm transition-all group">
                   {(handle) => (
                   editingChapterId === ch.id ? (
-                    <div className="flex items-center gap-2">
-                      <Input value={editChapterTitle} onChange={e => setEditChapterTitle(e.target.value)} className="h-8 text-base flex-1" placeholder="Title" />
-                      <Input value={editChapterCode} onChange={e => setEditChapterCode(e.target.value)} className="h-8 text-base w-24" placeholder="Code" />
-                      <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleRenameChapter(ch.id, false)}><Check className="h-3.5 w-3.5" /></Button>
-                      <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingChapterId(null)}><X className="h-3.5 w-3.5" /></Button>
+                    <div className="flex w-full min-w-0 flex-col gap-2">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_8rem]">
+                        <Input value={editChapterTitle} onChange={e => setEditChapterTitle(e.target.value)} className="h-9 text-sm" placeholder="Subject title" aria-label="Subject title" />
+                        <Input value={editChapterCode} onChange={e => setEditChapterCode(e.target.value)} className="h-9 text-sm" placeholder="Code" aria-label="Subject code" />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor={`subject-icon-url-${ch.id}`} className="text-xs text-muted-foreground">Icon URL</Label>
+                        <Input id={`subject-icon-url-${ch.id}`} value={editChapterIcon} onChange={e => setEditChapterIcon(e.target.value)} className="h-9 text-sm" placeholder="Paste icon URL" />
+                      </div>
+                      <div className="flex justify-end gap-1">
+                        <Button size="icon" variant="ghost" className="h-9 w-9" aria-label="Save subject changes" onClick={() => handleRenameChapter(ch.id, false)}><Check className="h-4 w-4" /></Button>
+                        <Button size="icon" variant="ghost" className="h-9 w-9" aria-label="Cancel subject editing" onClick={() => setEditingChapterId(null)}><X className="h-4 w-4" /></Button>
+                      </div>
                     </div>
                   ) : (
                     <div className="flex items-center justify-between">
@@ -813,7 +823,7 @@ const ContentDrillDown = ({ coursesList, onNavigateToUpload, onRefresh }: Conten
                         <Button size="icon" variant="ghost" className="h-9 w-9 sm:h-7 sm:w-7 sm:opacity-60 sm:group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); handleReorderChapter(ch.id, "down", chapters, false); }} disabled={index === chapters.length - 1}>
                           <ArrowDown className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                         </Button>
-                        <Button size="icon" variant="ghost" aria-label="Edit chapter" className="h-9 w-9 sm:h-7 sm:w-7 sm:opacity-60 sm:group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); setEditingChapterId(ch.id); setEditChapterTitle(ch.title); setEditChapterCode(ch.code as never); }}>
+                        <Button size="icon" variant="ghost" aria-label="Edit subject" className="h-9 w-9 sm:h-7 sm:w-7 sm:opacity-60 sm:group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); setEditingChapterId(ch.id); setEditChapterTitle(ch.title); setEditChapterCode(ch.code ?? ""); setEditChapterIcon(ch.thumbnail_url ?? ""); }}>
                           <Edit2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                         </Button>
                         <Button size="icon" variant="ghost" aria-label="Delete chapter" className="h-9 w-9 sm:h-7 sm:w-7 text-destructive sm:opacity-60 sm:group-hover:opacity-100 transition-opacity" onClick={(e) => { e.stopPropagation(); handleDeleteChapter(ch.id); }}>
@@ -933,11 +943,19 @@ const ContentDrillDown = ({ coursesList, onNavigateToUpload, onRefresh }: Conten
               <SortableCard key={sc.id} id={sc.id} className="w-full p-3 border rounded-xl bg-card hover:border-primary hover:shadow-sm transition-all group">
                 {(handle) => (
                 editingChapterId === sc.id ? (
-                  <div className="flex items-center gap-2">
-                    <Input value={editChapterTitle} onChange={e => setEditChapterTitle(e.target.value)} className="h-8 text-base flex-1" placeholder="Title" />
-                    <Input value={editChapterCode} onChange={e => setEditChapterCode(e.target.value)} className="h-8 text-base w-24" placeholder="Code" />
-                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleRenameChapter(sc.id, true)}><Check className="h-3.5 w-3.5" /></Button>
-                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingChapterId(null)}><X className="h-3.5 w-3.5" /></Button>
+                  <div className="flex w-full min-w-0 flex-col gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_8rem]">
+                      <Input value={editChapterTitle} onChange={e => setEditChapterTitle(e.target.value)} className="h-9 text-sm" placeholder="Chapter title" aria-label="Chapter title" />
+                      <Input value={editChapterCode} onChange={e => setEditChapterCode(e.target.value)} className="h-9 text-sm" placeholder="Code" aria-label="Chapter code" />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor={`chapter-icon-url-${sc.id}`} className="text-xs text-muted-foreground">Icon URL</Label>
+                      <Input id={`chapter-icon-url-${sc.id}`} value={editChapterIcon} onChange={e => setEditChapterIcon(e.target.value)} className="h-9 text-sm" placeholder="Paste icon URL" />
+                    </div>
+                    <div className="flex justify-end gap-1">
+                      <Button size="icon" variant="ghost" className="h-9 w-9" aria-label="Save chapter changes" onClick={() => handleRenameChapter(sc.id, true)}><Check className="h-4 w-4" /></Button>
+                      <Button size="icon" variant="ghost" className="h-9 w-9" aria-label="Cancel chapter editing" onClick={() => setEditingChapterId(null)}><X className="h-4 w-4" /></Button>
+                    </div>
                   </div>
                 ) : (
                   <div className="flex items-center justify-between">
@@ -963,7 +981,7 @@ const ContentDrillDown = ({ coursesList, onNavigateToUpload, onRefresh }: Conten
                       <Button size="icon" variant="ghost" className="h-9 w-9 sm:h-7 sm:w-7 sm:opacity-60 sm:group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); handleReorderChapter(sc.id, "down", subChapters, true); }} disabled={idx === subChapters.length - 1}>
                         <ArrowDown className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                       </Button>
-                      <Button size="icon" variant="ghost" aria-label="Edit chapter" className="h-9 w-9 sm:h-7 sm:w-7 sm:opacity-60 sm:group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); setEditingChapterId(sc.id); setEditChapterTitle(sc.title); setEditChapterCode(sc.code as never); }}>
+                      <Button size="icon" variant="ghost" aria-label="Edit chapter" className="h-9 w-9 sm:h-7 sm:w-7 sm:opacity-60 sm:group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); setEditingChapterId(sc.id); setEditChapterTitle(sc.title); setEditChapterCode(sc.code ?? ""); setEditChapterIcon(sc.thumbnail_url ?? ""); }}>
                         <Edit2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                       </Button>
                       <Button size="icon" variant="ghost" aria-label="Delete chapter" className="h-9 w-9 sm:h-7 sm:w-7 text-destructive sm:opacity-60 sm:group-hover:opacity-100 transition-opacity" onClick={(e) => { e.stopPropagation(); handleDeleteChapter(sc.id); }}>

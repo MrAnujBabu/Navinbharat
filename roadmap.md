@@ -8,3 +8,4 @@
 - [ ] Request provider keys (Razorpay, Zoom, Bunny, MSG91, Firecrawl, YouTube, Sentry) — just before verification
 - [ ] Port unit tests in migration-source/src-test to the new routing
 - [ ] Android app (Capacitor) — blocked: this project cannot hold a native app
+- [x] Show and save subject/chapter icon URLs in admin content editing
