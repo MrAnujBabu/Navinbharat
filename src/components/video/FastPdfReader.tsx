@@ -864,6 +864,12 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       fallbackAbortRef.current?.abort();
       fallbackAbortRef.current = null;
       if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      transportRetriesRef.current = 0;
+      archiveStallRetriesRef.current = 0;
+      if (transportRetryTimerRef.current) {
+        window.clearTimeout(transportRetryTimerRef.current);
+        transportRetryTimerRef.current = null;
+      }
     }, [src, data]);
 
     useEffect(() => () => {
@@ -1030,8 +1036,26 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       if (probedTotalRef.current <= 0 || probedTotalRef.current > MAX_WHOLE_FILE_BYTES) {
         // Unknown/large PDFs stay on streaming. Native arraybuffer fallback can
         // multiply memory usage and OOM the Android WebView.
-        if (transportRetriesRef.current < 2) {
-          scheduleTransportRetry("whole-file fallback skipped for memory safety");
+        if (document.visibilityState === "hidden" || wentHiddenRef.current) {
+          addBreadcrumb("pdf", "stream-stall:suspended-background", { progress: progressRef.current });
+          setSuspended(true);
+          setError(null);
+          return false;
+        }
+        const retryScheduled = scheduleTransportRetry("whole-file fallback skipped for memory safety");
+        if (!retryScheduled) {
+          // A stream that stops after partial progress can leave react-pdf's
+          // loading placeholder up forever when the source is too large (or
+          // has no reliable size) for a safe whole-file fallback. After the
+          // bounded remount retries, replace that blank screen with a retry
+          // message instead of silently polling forever.
+          const message = "This document stopped loading. Check your connection and tap Retry.";
+          setError(message);
+          emitPdfLifecycle("pdf-error", readerId, { message });
+          traceReader(route, "error", "stream-stall-retries-exhausted", {
+            progress: progressRef.current,
+            totalBytes: probedTotalRef.current || null,
+          });
         }
         return false;
       }
@@ -1505,6 +1529,10 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
                 setError(null);
                 setErrorAction(null);
                 triedByteFallback.current = false;
+                transportRetriesRef.current = 0;
+                archiveStallRetriesRef.current = 0;
+                lastProgressAtRef.current = Date.now();
+                setProgress(null);
                 if (isArchiveSource(src)) setRetryNonce((n) => n + 1);
                 else void fetchWholeFileFallback();
               }}

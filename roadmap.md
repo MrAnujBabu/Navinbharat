@@ -9,3 +9,6 @@
 - [ ] Port unit tests in migration-source/src-test to the new routing
 - [ ] Android app (Capacitor) — blocked: this project cannot hold a native app
 - [x] Show and save subject/chapter icon URLs in admin content editing
+- [ ] Verify the My Library PDF stall fix on the affected document — waits on: access to the document/device that showed the black screen
+- [x] Check requested PR merge — no open PR exists in MrAnujBabu/Navinbharat
+- [x] Connect GitHub API in the new workspace and verify Navinbharat repository access
