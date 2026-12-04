@@ -39,4 +39,6 @@ use the editor.
 - Colour tokens in src/styles.css stay HSL triplets consumed as `hsl(var(--token))`. Why: imported components use that form with alpha in hundreds of places.
 - migration-source/ holds untouched source material (Android project, CI, original migrations, tests, docs). It is reference only; nothing imports from it.
 - Migration status is tracked in .lovable/migrate-external-project/ledger.json.
+- Personal library titles are explicit metadata, not extracted URL names; update items atomically and commit web bytes with metadata together. Why: downloads must not undo renames or expose half-saved files.
+- Keep the floating library tool reveal timer in useTimedLibraryActions with clock-based tests. Why: auto-hide timing must stay independent of file operations.
 - GitHub delivery: after committing, mirror HEAD to the user's GitHub repo with `python3 .lovable/tools/push_github.py` (GitHub API connector; target branch is the script's default, chosen by the user). Why: the user wants every change added to their own repo through the GitHub API.

@@ -537,13 +537,16 @@ export default function FolderView({ folder, allFolders, onRefreshOuter, sort = 
       <FolderNameDialog
         open={!!renameTarget}
         title="Rename file"
+        fileName
         initialName={renameTarget?.title || ""}
         confirmLabel="Save"
         onCancel={() => setRenameTarget(null)}
         onConfirm={async (name) => {
           const t = renameTarget;
+          if (!t) return;
+          await renameItem(t.id, name);
           setRenameTarget(null);
-          if (t) await renameItem(t.id, name);
+          toast.success("Renamed");
         }}
       />
 

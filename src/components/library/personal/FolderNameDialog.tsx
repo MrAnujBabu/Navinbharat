@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -10,6 +9,8 @@ import {
   AlertDialogTitle,
 } from "../../ui/alert-dialog";
 import { Input } from "../../ui/input";
+import { Button } from "../../ui/button";
+import { toast } from "sonner";
 
 export const FOLDER_COLOR_SWATCHES: string[] = [
   "hsl(210 60% 18%)",   // deep navy (default)
@@ -28,7 +29,8 @@ interface Props {
   confirmLabel?: string;
   description?: string;
   onCancel: () => void;
-  onConfirm: (name: string, color: string | null) => void;
+  onConfirm: (name: string, color: string | null) => void | Promise<void>;
+  fileName?: boolean;
 }
 
 export default function FolderNameDialog({
@@ -40,7 +42,9 @@ export default function FolderNameDialog({
   description,
   onCancel,
   onConfirm,
+  fileName = false,
 }: Props) {
+  const [busy, setBusy] = useState(false);
   const [name, setName] = useState(initialName);
   const [color, setColor] = useState<string | null>(
     initialColor ?? FOLDER_COLOR_SWATCHES[0]
@@ -55,6 +59,14 @@ export default function FolderNameDialog({
     }
   }, [open, initialName, initialColor]);
 
+  const save = async () => {
+    if (busy || !name.trim()) return;
+    setBusy(true);
+    try { await onConfirm(name.trim(), fileName ? null : color); }
+    catch (err) { toast.error((err as Error)?.message || "Could not save the name."); }
+    finally { setBusy(false); }
+  };
+
   return (
     <AlertDialog open={open} onOpenChange={(o) => !o && onCancel()}>
       <AlertDialogContent className="max-w-sm">
@@ -67,10 +79,13 @@ export default function FolderNameDialog({
         <div className="space-y-4">
           <div>
             <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Folder Name
+              {fileName ? "File name" : "Folder Name"}
             </label>
             <Input
               autoFocus
+              aria-label={fileName ? "File name" : "Folder name"}
+              disabled={busy}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Name"
@@ -78,7 +93,7 @@ export default function FolderNameDialog({
               className="mt-1.5"
             />
           </div>
-          <div>
+          {!fileName && <div>
             <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Select Color
             </label>
@@ -102,16 +117,16 @@ export default function FolderNameDialog({
                 );
               })}
             </div>
-          </div>
+          </div>}
         </div>
         <AlertDialogFooter>
-          <AlertDialogCancel onClick={onCancel}>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            disabled={!name.trim()}
-            onClick={() => onConfirm(name.trim(), color)}
+          <AlertDialogCancel disabled={busy} onClick={onCancel}>Cancel</AlertDialogCancel>
+          <Button
+            disabled={busy || !name.trim()}
+            onClick={() => void save()}
           >
-            {confirmLabel}
-          </AlertDialogAction>
+            {busy ? "Saving…" : confirmLabel}
+          </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
