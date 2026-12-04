@@ -12,3 +12,16 @@
 - [ ] Verify the My Library PDF stall fix on the affected document — waits on: access to the document/device that showed the black screen
 - [x] Check requested PR merge — no open PR exists in MrAnujBabu/Navinbharat
 - [x] Connect GitHub API in the new workspace and verify Navinbharat repository access
+- [x] Connect GitHub API again after the latest workspace move
+- [x] My Library: preserve typed/renamed titles, remove redundant size probes, report progress and refresh immediately — 11 regression tests and isolated browser flows passed
+
+- [x] Compact the annotated mobile layout without a heavy redesign — single-row search/folder/sort verified at 390px and desktop
+
+- [ ] Verify the actual Vedantu PDF offline save on Android — blocked: no external-Supabase sign-in session or Android device; public PDF is valid (23 pages, 12.3 MB), direct download measured 4.6s, browser path needs sign-in for its relay
+
+- [x] Add a Hide/Show toggle for optional storage details — browser verified
+
+- [x] Commit and deliver the library changes to GitHub; create a review PR and merge into main
+- [ ] Build APK — blocked: GitHub reports zero workflows; Android and its original APK workflow are archived reference only, and the migrated web project has no compatible active Android build
+
+- [x] Add a reveal control for the floating tools that auto-hides after exactly 3 seconds — clock tests and mobile browser verified

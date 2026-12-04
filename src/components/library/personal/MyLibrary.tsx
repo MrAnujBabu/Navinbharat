@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpDown, Camera, Check, ChevronDown, ChevronRight, Folder as FolderIcon, HardDrive, Home, Link2, Plus, Search, Settings2 } from "lucide-react";
+import { ArrowUpDown, Camera, Check, ChevronDown, ChevronRight, Eye, EyeOff, Folder as FolderIcon, HardDrive, Home, Link2, Plus, Search, Settings2 } from "lucide-react";
 import { usePersonalStoragePermission } from "../../../hooks/usePersonalStoragePermission";
 import { usePersonalLibrary } from "../../../hooks/usePersonalLibrary";
 import type { PersonalFolder } from "../../../lib/personalLibraryDB";
@@ -29,6 +29,7 @@ import { toast } from "sonner";
 import { safeGet, safeSet } from "../../../lib/storage";
 import { refreshSignedStorageUrl } from "../../../lib/refreshSignedStorageUrl";
 import { reportError } from "../../../lib/sentry";
+import { useTimedLibraryActions } from "../../../hooks/useTimedLibraryActions";
 
 
 const SORT_KEY = "nb_pl_sort";
@@ -41,11 +42,13 @@ const SORT_LABEL: Record<ItemSort, string> = {
 };
 
 export default function MyLibrary() {
+  const actions = useTimedLibraryActions();
   const { allowed, allow } = usePersonalStoragePermission();
   const rootFileRef = useRef<HTMLInputElement>(null);
   const [path, setPath] = useState<PersonalFolder[]>([]);
   const pathRestoredRef = useRef(false);
   const [query, setQuery] = useState("");
+  const [storageVisible, setStorageVisible] = useState(() => safeGet("nb_pl_storage_hidden") !== "1");
   const [manageOpen, setManageOpen] = useState(false);
   const [sort, setSort] = useState<ItemSort>(() => {
     const v = safeGet(SORT_KEY) as ItemSort | null;
@@ -267,14 +270,25 @@ export default function MyLibrary() {
 
   return (
 
-    <div className="space-y-4">
-      <div className="rounded-xl border bg-card p-3">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <HardDrive className="h-3.5 w-3.5" />
-          {fmtBytes(used)} used{free !== null ? ` · ${fmtBytes(free)} free on this device` : ""}
+    <div className="space-y-3">
+      <div className="border-b pb-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-2">
+            <HardDrive className="h-3.5 w-3.5 shrink-0" />
+            {storageVisible ? `${fmtBytes(used)} used${free !== null ? ` · ${fmtBytes(free)} free` : ""}` : "Storage"}
+          </span>
+          <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0"
+            aria-label={storageVisible ? "Hide storage details" : "Show storage details"}
+            aria-expanded={storageVisible} title={storageVisible ? "Hide storage details" : "Show storage details"}
+            onClick={() => {
+              setStorageVisible(!storageVisible);
+              safeSet("nb_pl_storage_hidden", storageVisible ? "1" : "0");
+            }}>
+            {storageVisible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+          </Button>
         </div>
-        {quota !== null && (
-          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+        {storageVisible && quota !== null && (
+          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-muted">
             <div
               className={`h-full ${nearFull ? "bg-amber-500" : "bg-primary"}`}
               style={{ width: `${pct}%` }}
@@ -300,12 +314,13 @@ export default function MyLibrary() {
 
 
       {/* Search + folder filter + sort — minimal toolbar; add actions live in the bottom pill FAB */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[160px] flex-1">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1.5">
+        <div className="relative min-w-0">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             className="pl-9 h-9"
             placeholder="Search folders & files…"
+            aria-label="Search library"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -314,9 +329,9 @@ export default function MyLibrary() {
         {/* Folder filter — mirrors the screenshot dropdown */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="h-9 shrink-0 gap-1.5">
+            <Button variant="outline" size="sm" className="h-9 shrink-0 gap-1 px-2" aria-label="Choose folder" title={path.length ? path[0].name : "All folders"}>
               <FolderIcon className="h-3.5 w-3.5" />
-              <span className="max-w-[110px] truncate text-xs">
+              <span className="hidden max-w-[110px] truncate text-xs sm:inline">
                 {path.length ? path[0].name : "All folders"}
               </span>
               <ChevronDown className="h-3.5 w-3.5 opacity-60" />
@@ -347,9 +362,9 @@ export default function MyLibrary() {
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="h-9 shrink-0" aria-label={`Sort: ${SORT_LABEL[sort]}`}>
-              <ArrowUpDown className="h-3.5 w-3.5 mr-1" />
-              <span className="text-xs">{SORT_LABEL[sort]}</span>
+            <Button variant="outline" size="sm" className="h-9 shrink-0 px-2" aria-label={`Sort: ${SORT_LABEL[sort]}`} title={`Sort: ${SORT_LABEL[sort]}`}>
+              <ArrowUpDown className="h-3.5 w-3.5 sm:mr-1" />
+              <span className="hidden text-xs sm:inline">{SORT_LABEL[sort]}</span>
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -500,34 +515,42 @@ export default function MyLibrary() {
         className="fixed inset-x-0 z-40 flex justify-center pointer-events-none"
         style={{ bottom: "calc(56px + 0.75rem + env(safe-area-inset-bottom, 0px))" }}
       >
-        <div className="pointer-events-auto inline-flex h-14 items-stretch overflow-hidden rounded-full bg-primary text-primary-foreground shadow-xl shadow-primary/30 ring-1 ring-primary/30">
-          <button
-            type="button"
-            onClick={handleCameraCapture}
+        {!actions.expanded ? (
+          <Button size="icon" className="pointer-events-auto h-12 w-12 rounded-full shadow-lg"
+            aria-label="Show library actions" aria-expanded={false} title="Show library actions" onClick={actions.reveal}>
+            <Plus className="h-6 w-6" />
+          </Button>
+        ) : (
+        <div className="pointer-events-auto inline-flex h-12 items-stretch overflow-hidden rounded-full bg-primary text-primary-foreground shadow-lg ring-1 ring-primary/30"
+          onPointerDown={actions.reveal} onFocusCapture={actions.reveal}>
+          <Button variant="ghost" size="icon"
+            onClick={() => { actions.hide(); void handleCameraCapture(); }}
             aria-label="Scan with camera"
-            className="inline-flex w-20 items-center justify-center transition-colors active:bg-primary/80"
+            title="Scan with camera"
+            className="h-12 w-16 rounded-none text-primary-foreground hover:bg-primary/80 hover:text-primary-foreground"
           >
             <Camera className="h-6 w-6" strokeWidth={2} />
-          </button>
+          </Button>
           <span aria-hidden className="my-3 w-px bg-primary-foreground/40" />
-          <button
-            type="button"
-            onClick={() => rootFileRef.current?.click()}
+          <Button variant="ghost" size="icon"
+            onClick={() => { actions.hide(); rootFileRef.current?.click(); }}
             aria-label="Add files from device"
-            className="inline-flex w-20 items-center justify-center transition-colors active:bg-primary/80"
+            title="Add files from device"
+            className="h-12 w-16 rounded-none text-primary-foreground hover:bg-primary/80 hover:text-primary-foreground"
           >
             <Plus className="h-7 w-7" strokeWidth={2.5} />
-          </button>
+          </Button>
           <span aria-hidden className="my-3 w-px bg-primary-foreground/40" />
-          <button
-            type="button"
-            onClick={() => setLinkDialogOpen(true)}
+          <Button variant="ghost" size="icon"
+            onClick={() => { actions.hide(); setLinkDialogOpen(true); }}
             aria-label="Add a PDF from a link"
-            className="inline-flex w-20 items-center justify-center transition-colors active:bg-primary/80"
+            title="Add a PDF from a link"
+            className="h-12 w-16 rounded-none text-primary-foreground hover:bg-primary/80 hover:text-primary-foreground"
           >
             <Link2 className="h-6 w-6" strokeWidth={2} />
-          </button>
+          </Button>
         </div>
+        )}
       </div>
     </div>
   );

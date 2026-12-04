@@ -20,6 +20,7 @@ import {
 import { toast } from "sonner";
 import { needsAppToRead, parseLink, SOURCE_LABEL, type ParsedLink } from "../../../lib/linkSources";
 import { saveLinkOffline } from "../../../lib/linkOfflineSave";
+import { fmtBytes } from "../../../lib/personalLibraryQuota";
 import { LINKS_FOLDER } from "../../../lib/linkMigration";
 import type { PersonalFolder } from "../../../lib/personalLibraryDB";
 import { useOnlineStatus } from "../../../hooks/useOnlineStatus";
@@ -52,6 +53,8 @@ export default function AddFromLinkDialog({
   const [raw, setRaw] = useState("");
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState("");
+  const busyRef = useRef(false);
   const [folderId, setFolderId] = useState<string>(currentFolderId || NEW_FOLDER);
   const [newFolderName, setNewFolderName] = useState(LINKS_FOLDER);
   const abortRef = useRef<AbortController | null>(null);
@@ -80,6 +83,7 @@ export default function AddFromLinkDialog({
     setRaw("");
     setTitle("");
     setBusy(false);
+    setProgress("");
     setNewFolderName(LINKS_FOLDER);
   };
 
@@ -111,7 +115,8 @@ export default function AddFromLinkDialog({
 
   /** Save the link itself (no download) as a normal library item. */
   const handleSaveLink = async () => {
-    if (!preview?.ok) return;
+    if (!preview?.ok || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       const target = await resolveFolderId();
@@ -142,18 +147,21 @@ export default function AddFromLinkDialog({
     } catch (err) {
       toast.error((err as Error)?.message || "Could not add this link");
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   /** Save the link AND download its bytes into the same folder. */
   const handleSaveOffline = async () => {
-    if (!preview?.ok) return;
+    if (!preview?.ok || busyRef.current) return;
     if (!online) {
       toast.error("You're offline — connect to download this file.");
       return;
     }
+    busyRef.current = true;
     setBusy(true);
+    setProgress("Connecting…");
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -166,6 +174,12 @@ export default function AddFromLinkDialog({
         source: preview.value.source,
         folderId: target,
         signal: ctrl.signal,
+        onProgress: (bytes, total, phase) => {
+          const text = phase === "save" ? "Saving on this device…" :
+            `${fmtBytes(bytes)}${total ? ` / ${fmtBytes(total)}` : ""} downloaded`;
+          setProgress(text);
+          toast.loading(text, { id: t });
+        },
       });
       onSaved();
       toast.success("Saved offline", { id: t });
@@ -175,7 +189,9 @@ export default function AddFromLinkDialog({
       if (ctrl.signal.aborted) toast("Download cancelled", { id: t });
       else toast.error((err as Error)?.message || "Could not download this link", { id: t });
     } finally {
+      busyRef.current = false;
       setBusy(false);
+      setProgress("");
     }
   };
 
@@ -215,18 +231,20 @@ export default function AddFromLinkDialog({
             className="text-base"
             placeholder="https://drive.google.com/file/d/…"
             value={raw}
+            disabled={busy}
             onChange={(e) => setRaw(e.target.value)}
           />
           <Input aria-label="Document title (optional)"
             className="text-base"
             placeholder="Title (optional)"
             value={title}
+            disabled={busy}
             onChange={(e) => setTitle(e.target.value)}
           />
 
           <div className="space-y-2">
             <label className="text-[11px] font-medium text-muted-foreground">Save into</label>
-            <Select value={folderId} onValueChange={setFolderId}>
+            <Select value={folderId} onValueChange={setFolderId} disabled={busy}>
               <SelectTrigger className="h-10 text-sm">
                 <SelectValue placeholder="Choose a folder" />
               </SelectTrigger>
@@ -244,6 +262,7 @@ export default function AddFromLinkDialog({
                 className="text-base"
                 placeholder="Folder name"
                 value={newFolderName}
+                disabled={busy}
                 onChange={(e) => setNewFolderName(e.target.value)}
               />
             )}
@@ -274,6 +293,7 @@ export default function AddFromLinkDialog({
               <WifiOff className="h-3.5 w-3.5" /> You're offline — links need internet the first time.
             </p>
           )}
+          {busy && progress && <p role="status" className="text-xs text-muted-foreground">{progress}</p>}
         </div>
 
         <DialogFooter className="gap-2 sm:gap-2">

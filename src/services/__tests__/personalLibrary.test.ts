@@ -1,0 +1,150 @@
+import "fake-indexeddb/auto";
+import { File, Blob } from "node:buffer";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/sentry", () => ({ reportError: vi.fn() }));
+vi.mock("@/lib/playerBusy", () => ({ waitForPlayerIdle: async () => {} }));
+vi.mock("@/lib/fetchDocumentBlob", () => ({
+  documentSourceCandidates: (url: string) => [`https://relay.test/document?url=${encodeURIComponent(url)}`, url],
+  fetchDocumentBlob: vi.fn(),
+}));
+vi.mock("@/lib/pdfViewerUrl", () => ({ isNotion: () => false, cleanNotionUrl: (s: string) => s }));
+vi.mock("@/lib/linkSources", () => ({ canSaveOffline: () => true, classifyLink: () => "cdn" }));
+vi.mock("@/lib/refreshSignedStorageUrl", () => ({ parseStorageUrl: () => null, refreshSignedStorageUrl: async (s: string) => s }));
+vi.mock("@/lib/pdfProxyAuthRetry", () => ({ fetchWithAuthRetry: (url: string, init: RequestInit) => fetch(url, init) }));
+
+import * as lib from "../personalLibrary";
+import { itemDB, fileDB } from "@/lib/personalLibraryDB";
+import { fetchCapped, saveLinkOffline } from "@/lib/linkOfflineSave";
+import { fetchDocumentBlob } from "@/lib/fetchDocumentBlob";
+import { resetBandwidthStats } from "@/lib/bandwidthGuard";
+
+const URL = "https://prod-recordings.vedantu.com/NOTES/PROD/6aeaddc616902948637f074f.pdf";
+const pdf = () => new File(["%PDF-1.4\nchemistry"], "6aeaddc61690294863.pdf", { type: "application/pdf" }) as unknown as globalThis.File;
+const response = () => new Response("%PDF-1.4\nchemistry", { headers: { "content-type": "application/pdf", "content-length": "18" } });
+
+beforeEach(() => {
+  resetBandwidthStats();
+  vi.stubGlobal("File", File);
+  vi.stubGlobal("Blob", Blob);
+  vi.stubGlobal("fetch", vi.fn(async () => response()));
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("personal library saves and names", () => {
+  it("notifies mounted lists immediately after file bytes and metadata are committed", async () => {
+    const folder = await lib.createFolder("Immediate refresh");
+    const listener = vi.fn();
+    window.addEventListener("personalLibrary:refresh", listener);
+    try {
+      const item = await lib.addFileToFolder(folder.id, pdf());
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect((await itemDB.get(item.id))?.title).toBe("6aeaddc61690294863");
+      expect((await fileDB.get(item.id))?.blob.size).toBe(item.size_bytes);
+    } finally { window.removeEventListener("personalLibrary:refresh", listener); }
+  });
+
+  it("failed replacement keeps the previous file and title intact", async () => {
+    const folder = await lib.createFolder("Safe replacement");
+    const item = await lib.addFileToFolder(folder.id, pdf());
+    const failing = vi.spyOn(itemDB, "update").mockRejectedValueOnce(new Error("Storage write failed"));
+    try {
+      await expect(lib.replaceItem(item.id, new File(["different"], "new.pdf", { type: "application/pdf" }) as unknown as globalThis.File)).rejects.toThrow("Storage write failed");
+      expect((await itemDB.get(item.id))?.title).toBe(item.title);
+      expect((await fileDB.get(item.id))?.blob.size).toBe(item.size_bytes);
+    } finally { failing.mockRestore(); }
+  });
+
+  it("saves chemistry in the chosen folder, not the extracted PDF name, with a single GET", async () => {
+    const folder = await lib.createFolder("4 Dec");
+    const progress = vi.fn();
+    const result = await saveLinkOffline({ url: URL, title: "chemistry", source: "cdn", folderId: folder.id, onProgress: progress });
+    const saved = await itemDB.get(result.itemId);
+    expect(saved?.title).toBe("chemistry");
+    expect(saved?.file_name).toBe("chemistry.pdf");
+    expect(saved?.folder_id).toBe(folder.id);
+    expect((await fileDB.get(result.itemId))?.blob.size).toBeGreaterThan(0);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch).mock.calls[0]?.[0]).toBe(URL);
+    expect(vi.mocked(fetch).mock.calls[0]?.[1]?.method).not.toBe("HEAD");
+    expect(progress).toHaveBeenLastCalledWith(expect.any(Number), expect.any(Number), "save");
+  });
+
+  it("Add preserves local PDF bytes and persists rename for both library and exported filename", async () => {
+    const folder = await lib.createFolder("Device files");
+    const item = await lib.addFileToFolder(folder.id, pdf());
+    await lib.renameItem(item.id, "Chemistry revised");
+    const reread = (await lib.listItems(folder.id)).find((r) => r.id === item.id);
+    expect(reread?.title).toBe("Chemistry revised");
+    expect(reread?.file_name).toBe("Chemistry revised.pdf");
+    expect((await fileDB.get(item.id))?.blob.size).toBe(item.size_bytes);
+  });
+
+  it("Save to folder keeps a dotted custom title and adds a link without downloading", async () => {
+    const folder = await lib.createFolder("Link folder");
+    const item = await lib.addLinkToFolder(folder.id, { url: URL, title: "Chemistry 1.2", source: "cdn", kind: "PDF" });
+    expect((await itemDB.get(item.id))?.title).toBe("Chemistry 1.2");
+    expect(await lib.getItemUri(item.id)).toBe(URL);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await fileDB.get(item.id)).toBeUndefined();
+  });
+
+  it("renamed links upgrade offline in place keeping the name, folder and order", async () => {
+    const folder = await lib.createFolder("Upgrade");
+    const link = await lib.addLinkToFolder(folder.id, { url: URL, title: "Original", source: "cdn", kind: "PDF" });
+    await lib.renameItem(link.id, "Zoology");
+    await saveLinkOffline({ url: URL, title: "Original", source: "cdn", itemId: link.id });
+    const saved = await itemDB.get(link.id);
+    expect(saved?.title).toBe("Zoology");
+    expect(saved?.file_name).toBe("Zoology.pdf");
+    expect(saved?.folder_id).toBe(folder.id);
+    expect(saved?.sort_index).toBe(link.sort_index);
+    expect(saved?.source).toBe("device");
+    expect(saved?.link_source).toBeUndefined();
+    expect(await lib.listItems(folder.id)).toHaveLength(1);
+  });
+
+  it("a rename during replacement is not overwritten by stale metadata", async () => {
+    const folder = await lib.createFolder("Concurrent");
+    const item = await lib.addFileToFolder(folder.id, pdf());
+    await Promise.all([lib.replaceItem(item.id, pdf()), lib.renameItem(item.id, "Latest chemistry")]);
+    expect((await itemDB.get(item.id))?.title).toBe("Latest chemistry");
+    expect((await itemDB.get(item.id))?.file_name).toBe("Latest chemistry.pdf");
+  });
+
+  it("move and duplicate retain local bytes and renamed title", async () => {
+    const folder = await lib.createFolder("Source");
+    const dest = await lib.createFolder("Destination");
+    const item = await lib.addFileToFolder(folder.id, pdf());
+    await lib.renameItem(item.id, "Chemistry");
+    await lib.moveItem(item.id, dest.id);
+    await lib.duplicateItem(item.id, dest.id);
+    const items = await lib.listItems(dest.id);
+    expect(items.map((row) => row.title)).toEqual(["Chemistry", "Chemistry (copy)"]);
+    for (const row of items) expect((await fileDB.get(row.id))?.blob.size).toBe(item.size_bytes);
+  });
+
+  it("cancel never retries/downloads in the background or changes the saved link", async () => {
+    const folder = await lib.createFolder("Cancelled");
+    const item = await lib.addLinkToFolder(folder.id, { url: URL, title: "Chemistry", source: "cdn", kind: "PDF" });
+    const controller = new AbortController();
+    controller.abort();
+    await expect(saveLinkOffline({ url: URL, title: "Chemistry", source: "cdn", itemId: item.id, signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect((await itemDB.get(item.id))?.source).toBe("link");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(fetchDocumentBlob).not.toHaveBeenCalled();
+  });
+
+  it("rejects oversized response before reading bytes", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("huge", { headers: { "content-length": "1000" } })));
+    await expect(fetchCapped(URL, 100)).rejects.toThrow("larger than");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("caps unknown-size streams and rejects HTML instead of saving a fake PDF", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("0123456789", { headers: { "content-type": "application/pdf" } })));
+    await expect(fetchCapped(URL, 5)).rejects.toThrow("larger than");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>sign in</html>", { headers: { "content-type": "text/html" } })));
+    expect(await fetchCapped(URL, 100)).toBeNull();
+  });
+});
