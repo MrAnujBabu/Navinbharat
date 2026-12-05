@@ -175,6 +175,37 @@ function tx<T>(
 
 export const ROOT_KEY = "__root__";
 
+/** Read/modify/write in one transaction so a download cannot undo a rename. */
+function updateItem(id: string, change: (item: PersonalItem) => PersonalItem, blob?: Blob): Promise<PersonalItem> {
+  return openDB().then((db) => new Promise((resolve, reject) => {
+    const t = db.transaction(blob ? [ITEMS, FILES] : [ITEMS], "readwrite");
+    const store = t.objectStore(ITEMS);
+    const req = store.get(id);
+    let result: PersonalItem;
+    req.onsuccess = () => {
+      if (!req.result) { t.abort(); return; }
+      result = change(req.result as PersonalItem);
+      store.put(result);
+      if (blob) t.objectStore(FILES).put({ id, blob });
+    };
+    t.oncomplete = () => resolve(result);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error || new Error("File is no longer in your library."));
+  }));
+}
+
+/** Publish bytes and their index together; no visible half-saved file. */
+function commitFile(item: PersonalItem, blob: Blob): Promise<void> {
+  return openDB().then((db) => new Promise((resolve, reject) => {
+    const t = db.transaction([ITEMS, FILES], "readwrite");
+    t.objectStore(ITEMS).put(item);
+    t.objectStore(FILES).put({ id: item.id, blob });
+    t.oncomplete = () => resolve();
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error || new Error("Could not save this file."));
+  }));
+}
+
 /** Folders are stored with a derived, never-null `parent_key` so root-level
  *  lookups can use an index too (IndexedDB cannot key-range on null). */
 function withParentKey(rec: PersonalFolder): PersonalFolder & { parent_key: string } {
@@ -199,6 +230,8 @@ export const folderDB = {
 };
 
 export const itemDB = {
+  update: updateItem,
+  commitFile,
   put: (rec: PersonalItem) => tx(ITEMS, "readwrite", (s) => s.put(rec)),
   get: (id: string) =>
     tx<PersonalItem | undefined>(ITEMS, "readonly", (s) => s.get(id)),

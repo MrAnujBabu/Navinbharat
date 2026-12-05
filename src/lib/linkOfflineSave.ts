@@ -9,6 +9,9 @@
  * and rejecting it afterwards is exactly how a low-RAM Android WebView dies.
  */
 import { documentSourceCandidates } from "./fetchDocumentBlob";
+import { fetchWithAuthRetry } from "./pdfProxyAuthRetry";
+import { classifyLink } from "./linkSources";
+import { parseStorageUrl, refreshSignedStorageUrl } from "./refreshSignedStorageUrl";
 import { getMaxFileBytes } from "../services/personalLibrary";
 import { canDownload, maxDownloadBytes, recordDownload, recordDownloadFailure } from "./bandwidthGuard";
 import { canSaveOffline, type LinkSource } from "./linkSources";
@@ -50,6 +53,7 @@ export interface SaveLinkOfflineArgs {
   /** Existing link item to upgrade in place (keeps folder/title/position). */
   itemId?: string;
   signal?: AbortSignal;
+  onProgress?: (bytes: number, total: number | null, phase: "download" | "save") => void;
 }
 
 
@@ -77,42 +81,74 @@ export async function fetchCapped(
   url: string,
   max: number,
   signal?: AbortSignal,
+  onProgress?: SaveLinkOfflineArgs["onProgress"],
 ): Promise<Blob | null> {
-  for (const candidate of documentSourceCandidates(url)) {
-    let res: Response;
+  signal?.throwIfAborted();
+  const candidates = documentSourceCandidates(url);
+  // CORS-open direct PDFs need only one GET, not HEAD + range + relay GET.
+  if (classifyLink(url) === "cdn") {
+    const direct = candidates.indexOf(url);
+    if (direct >= 0) candidates.unshift(...candidates.splice(direct, 1));
+  }
+  for (const candidate of candidates) {
+    signal?.throwIfAborted();
+    const ctrl = new AbortController();
+    const abort = () => ctrl.abort(signal?.reason);
+    signal?.addEventListener("abort", abort, { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), 30_000); };
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     try {
-      res = await fetch(candidate, { credentials: "omit", signal });
-    } catch {
-      continue;
-    }
-    if (!res.ok || !res.body?.getReader) continue;
-    const reader = res.body.getReader();
-    const chunks: BlobPart[] = [];
-    let total = 0;
-    try {
+      arm();
+      const res = await fetchWithAuthRetry(candidate, { credentials: "omit", signal: ctrl.signal });
+      if (!res.ok) { await res.body?.cancel(); continue; }
+      const length = Number(res.headers.get("content-length"));
+      const totalSize = Number.isFinite(length) && length > 0 ? length : null;
+      if (totalSize !== null && totalSize > max) {
+        await res.body?.cancel();
+        throw new Error(`File is larger than the ${Math.round(max / 1024 / 1024)} MB per-file limit.`);
+      }
+      const decision = canDownload(totalSize);
+      if (!decision.allowed) { await res.body?.cancel(); throw new Error(decision.reason); }
+      if (/text\/html|application\/json/i.test(res.headers.get("content-type") || "")) {
+        await res.body?.cancel();
+        continue;
+      }
+      if (!res.body?.getReader) { await res.body?.cancel(); continue; }
+      reader = res.body.getReader();
+      const chunks: BlobPart[] = [];
+      let total = 0;
+      let lastProgress = 0;
+      onProgress?.(0, totalSize, "download");
       for (;;) {
+        arm();
         const { done, value } = await reader.read();
+        signal?.throwIfAborted();
         if (done) break;
         if (!value) continue;
         total += value.byteLength;
-        if (total > max) {
-          try {
-            await reader.cancel();
-          } catch {
-            /* ignore */
-          }
-          throw new Error(
-            `File is larger than the ${Math.round(max / 1024 / 1024)} MB per-file limit.`,
-          );
-        }
+        if (total > max) throw new Error(`File is larger than the ${Math.round(max / 1024 / 1024)} MB per-file limit.`);
+        const budget = canDownload(total);
+        if (!budget.allowed) throw new Error(budget.reason);
         chunks.push(value as unknown as BlobPart);
+        if (Date.now() - lastProgress >= 150) {
+          lastProgress = Date.now();
+          onProgress?.(total, totalSize, "download");
+        }
       }
+      if (!total) continue;
+      onProgress?.(total, totalSize, "download");
+      recordDownload(total);
+      return new Blob(chunks, { type: res.headers.get("content-type") || "application/octet-stream" });
     } catch (err) {
-      if (/larger than the/.test((err as Error)?.message || "")) throw err;
-      continue;
+      signal?.throwIfAborted();
+      if (/larger than the|download budget/i.test((err as Error)?.message || "")) throw err;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      if (reader) { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+      ctrl.abort();
     }
-    recordDownload(total);
-    return new Blob(chunks, { type: res.headers.get("content-type") || "application/octet-stream" });
   }
   recordDownloadFailure();
   return null;
@@ -134,6 +170,7 @@ export async function saveLinkOffline({
   folderId,
   itemId,
   signal,
+  onProgress,
 }: SaveLinkOfflineArgs): Promise<{ itemId: string; folderName: string }> {
   if (!canSaveOffline(url, source)) {
     throw new Error("This link streams only — it can't be stored offline.");
@@ -149,54 +186,33 @@ export async function saveLinkOffline({
       )} MB per file.`,
     );
 
-  const size = await probeRemoteSize(url, signal);
-  if (size !== null && size > max) throw tooLarge(size);
-
-  const decision = canDownload(size);
-  if (decision.allowed === false) throw new Error(decision.reason);
-
+  signal?.throwIfAborted();
+  const decision = canDownload(null);
+  if (!decision.allowed) throw new Error(decision.reason);
+  const resolvedUrl = parseStorageUrl(url)
+    ? await refreshSignedStorageUrl(url).catch(() => url)
+    : url;
+  signal?.throwIfAborted();
   const svc = await import("../services/personalLibrary");
-
-  // ---- in-place upgrade of an existing link row -------------------------
+  let blob = await fetchCapped(resolvedUrl, max, signal, onProgress);
+  if (!blob) {
+    const { fetchDocumentBlob } = await import("./fetchDocumentBlob");
+    blob = await fetchDocumentBlob(resolvedUrl, signal);
+    recordDownload(blob.size);
+  }
+  signal?.throwIfAborted();
+  if (!blob.size || /text\/html|application\/json/i.test(blob.type)) throw new Error("The link returned a web page, not a document.");
+  if (blob.size > max) throw tooLarge(blob.size);
+  const file = new File([blob], nameFromUrl(url, title), { type: blob.type || "application/octet-stream" });
+  onProgress?.(blob.size, blob.size, "save");
   if (itemId) {
-    let blob = await fetchCapped(url, max, signal);
-    if (!blob) {
-      const { fetchDocumentBlob } = await import("./fetchDocumentBlob");
-      blob = await fetchDocumentBlob(url).catch(() => null);
-    }
-    if (!blob) throw new Error("Could not download this link — the host may block downloads.");
-    if (blob.size > max) throw tooLarge(blob.size);
-    const file = new File([blob], nameFromUrl(url, title), {
-      type: blob.type || "application/octet-stream",
-    });
-    await svc.replaceItem(itemId, file);
-    await svc.clearLinkMarkers(itemId);
+    await svc.replaceItem(itemId, file, { signal, offline: true });
     emitRefresh();
     return { itemId, folderName };
   }
-
-  // ---- fresh download ---------------------------------------------------
   const folder = folderId ? { id: folderId } : await svc.getOrCreateFolder(folderName);
-
-  // Always pull the bytes: "Save offline" that quietly stores a bare URL is a
-  // file that dies the moment the student loses signal. The size probe above
-  // has already rejected anything over the cap, and `fetchCapped` still keeps
-  // its hard ceiling for hosts that under-report.
-  let blob = await fetchCapped(url, max, signal);
-  if (!blob) {
-    const { fetchDocumentBlob } = await import("./fetchDocumentBlob");
-    blob = await fetchDocumentBlob(url, signal).catch(() => null);
-  }
-  if (!blob) {
-    throw new Error("Could not download this link — the host may block downloads.");
-  }
-  if (blob.size > max) throw tooLarge(blob.size);
-
-  const file = new File([blob], nameFromUrl(url, title), {
-    type: blob.type || "application/octet-stream",
-  });
-  const item = await svc.addFileToFolder(folder.id, file, "lesson");
-
+  signal?.throwIfAborted();
+  const item = await svc.addFileToFolder(folder.id, file, "lesson", { title, signal });
   emitRefresh();
   return { itemId: item.id, folderName };
 }

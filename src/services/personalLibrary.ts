@@ -398,25 +398,29 @@ export async function moveFolder(id: string, new_parent_id: string | null) {
 
 export async function moveItem(id: string, new_folder_id: string) {
   return singleFlight(`moveItem:${id}`, async () => {
-    const rec = await itemDB.get(id);
-    if (!rec) return;
-    rec.folder_id = new_folder_id;
-    rec.sort_index = await nextItemSortIndex(new_folder_id);
-    await itemDB.put(rec);
+    const sort_index = await nextItemSortIndex(new_folder_id);
+    await itemDB.update(id, (rec) => ({ ...rec, folder_id: new_folder_id, sort_index }));
   });
 }
 
 export async function renameItem(id: string, title: string) {
   return singleFlight(`renameItem:${id}:${title}`, async () => {
-    const rec = await itemDB.get(id);
-    if (!rec) return;
-    rec.title = title.trim() || rec.title;
-    await itemDB.put(rec);
+    const name = title.trim();
+    if (!name) throw new Error("Enter a file name.");
+    await itemDB.update(id, (rec) => ({
+      ...rec, title: name, file_name: fileNameForTitle(name, rec.file_name, rec.mime_type),
+    }));
   });
 }
 
+function fileNameForTitle(title: string, filename: string, mime: string) {
+  const ext = extOf(filename, mime);
+  const stem = title.replace(/[\\/\u0000-\u001f]/g, "_");
+  return stem.toLowerCase().endsWith(`.${ext}`) ? stem : `${stem}.${ext}`;
+}
+
 /** Replace the binary backing an item, keeping its id / folder / title. */
-export async function replaceItem(id: string, file: File): Promise<void> {
+export async function replaceItem(id: string, file: File, options: { signal?: AbortSignal; offline?: boolean } = {}): Promise<void> {
   const rec = await itemDB.get(id);
   if (!rec) return;
   if (file.size > MAX_FILE_BYTES) {
@@ -427,39 +431,51 @@ export async function replaceItem(id: string, file: File): Promise<void> {
     );
   }
   return enqueueWrite(async () => {
+    options.signal?.throwIfAborted();
     const fs = await getFS();
-    // delete old file
-    if (fs) {
-      try {
-        await fs.Filesystem.deleteFile({ path: rec.local_path, directory: fs.Directory.Data });
-      } catch { /* ignore */ }
-    } else {
-      const old = sessionStorage.getItem(`nb_pl_blob_${id}`);
-      if (old) URL.revokeObjectURL(old);
-      try { await fileDB.delete(id); } catch { /* ignore */ }
-      webBlobUrlCache.delete(id);
-    }
     const ext = extOf(file.name, file.type);
     const path = await streamBlobToFolder(rec.folder_id, file, ext, rec.id);
-    rec.local_path = path;
-    rec.file_name = file.name;
-    rec.mime_type = file.type || rec.mime_type;
-    rec.size_bytes = file.size;
-    await itemDB.put(rec);
+    const update = (current: PersonalItem): PersonalItem => {
+      const next = { ...current, local_path: path,
+        file_name: fileNameForTitle(current.title, file.name, file.type),
+        mime_type: file.type || current.mime_type, size_bytes: file.size };
+      if (options.offline) {
+        next.source = "device";
+        delete next.link_source;
+        delete next.link_kind;
+      }
+      return next;
+    };
+    options.signal?.throwIfAborted();
     if (!fs) {
       try {
         await ensureBrowserStorageHeadroom(file.size);
-        await fileDB.put(id, file);
+        options.signal?.throwIfAborted();
+        await itemDB.update(id, update, file);
       } catch (err) {
         if (isQuotaError(err)) {
           await clearRuntimeCaches();
-          try { await fileDB.put(id, file); }
+          try { await itemDB.update(id, update, file); }
           catch { throw new Error("Browser storage is full. Delete some files/cache and try again."); }
         } else {
           throw err;
         }
       }
+      const old = webBlobUrlCache.get(id) || sessionStorage.getItem(`nb_pl_blob_${id}`);
+      if (old) URL.revokeObjectURL(old);
+      webBlobUrlCache.delete(id);
+      sessionStorage.removeItem(`nb_pl_blob_${id}`);
+    } else {
+      try { await itemDB.update(id, update); }
+      catch (err) {
+        await fs.Filesystem.deleteFile({ path, directory: fs.Directory.Data }).catch(() => {});
+        throw err;
+      }
+      if (!/^https?:/i.test(rec.local_path)) {
+        await fs.Filesystem.deleteFile({ path: rec.local_path, directory: fs.Directory.Data }).catch(() => {});
+      }
     }
+    emitLibraryRefresh();
   });
 }
 
@@ -719,7 +735,8 @@ function assertHeapHeadroom(fileBytes: number) {
 export async function addFileToFolder(
   folder_id: string,
   file: File,
-  source: "device" | "lesson" = "device"
+  source: "device" | "lesson" = "device",
+  options: { title?: string; signal?: AbortSignal } = {},
 ): Promise<PersonalItem> {
   if (file.size > MAX_FILE_BYTES) {
     throw new Error(
@@ -735,6 +752,7 @@ export async function addFileToFolder(
   reserve(file.size);
   return enqueueWrite(async () => {
     try {
+      options.signal?.throwIfAborted();
       // Re-check device space inside the queue with the pending-aware helper.
       const quota = await canAddAware(0); // size already reserved
       if (!quota.ok) {
@@ -753,8 +771,8 @@ export async function addFileToFolder(
       const rec: PersonalItem = {
         id: newId,
         folder_id,
-        title: file.name.replace(/\.[^.]+$/, ""),
-        file_name: file.name,
+        title: options.title?.trim() || file.name.replace(/\.[^.]+$/, ""),
+        file_name: options.title?.trim() ? fileNameForTitle(options.title.trim(), file.name, file.type) : file.name,
         mime_type: file.type || "application/pdf",
         size_bytes: file.size,
         local_path: path,
@@ -763,8 +781,6 @@ export async function addFileToFolder(
         last_opened_at: null,
         sort_index: await nextItemSortIndex(folder_id),
       };
-      await itemDB.put(rec);
-
       // Web fallback: persist the Blob in IndexedDB so reloads survive.
       // Guarded — if IndexedDB quota is exceeded we roll back the index entry
       // instead of letting an uncaught QuotaExceededError crash the app.
@@ -772,12 +788,14 @@ export async function addFileToFolder(
       if (!fs) {
         try {
           await ensureBrowserStorageHeadroom(file.size);
-          await fileDB.put(rec.id, file);
+          options.signal?.throwIfAborted();
+          await itemDB.commitFile(rec, file);
         } catch (err) {
           if (isQuotaError(err)) {
             await clearRuntimeCaches();
             try {
-              await fileDB.put(rec.id, file);
+              options.signal?.throwIfAborted();
+              await itemDB.commitFile(rec, file);
             } catch {
               try { await itemDB.delete(rec.id); } catch { /* ignore */ }
               throw new Error("Browser storage is full. Delete some files/cache and try again.");
@@ -787,7 +805,14 @@ export async function addFileToFolder(
             throw err;
           }
         }
+      } else {
+        try { options.signal?.throwIfAborted(); await itemDB.put(rec); }
+        catch (err) {
+          await fs.Filesystem.deleteFile({ path, directory: fs.Directory.Data }).catch(() => {});
+          throw err;
+        }
       }
+      emitLibraryRefresh();
       return rec;
     } finally {
       release(file.size);
@@ -874,7 +899,7 @@ export async function addLinkToFolder(
     const url = isNotion(link.url) ? cleanNotionUrl(link.url) : link.url;
     const existing = (await itemDB.byFolder(folder_id)).find((it) => it.local_path === url);
     if (existing) return existing;
-    const title = (link.title || "Link").replace(/\.[^.]+$/, "");
+    const title = link.title.trim() || "Link";
     const ext = (link.kind || "LINK").toLowerCase();
     const rec: PersonalItem = {
       id: uuid(),
@@ -892,6 +917,7 @@ export async function addLinkToFolder(
       link_kind: link.kind,
     };
     await itemDB.put(rec);
+    emitLibraryRefresh();
     return rec;
   });
 }
