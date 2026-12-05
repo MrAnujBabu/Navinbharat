@@ -109,7 +109,7 @@ export async function fetchCapped(
         throw new Error(`File is larger than the ${Math.round(max / 1024 / 1024)} MB per-file limit.`);
       }
       const decision = canDownload(totalSize);
-      if (!decision.allowed) { await res.body?.cancel(); throw new Error(decision.reason); }
+      if (decision.allowed === false) { await res.body?.cancel(); throw new Error(decision.reason); }
       if (/text\/html|application\/json/i.test(res.headers.get("content-type") || "")) {
         await res.body?.cancel();
         continue;
@@ -129,7 +129,7 @@ export async function fetchCapped(
         total += value.byteLength;
         if (total > max) throw new Error(`File is larger than the ${Math.round(max / 1024 / 1024)} MB per-file limit.`);
         const budget = canDownload(total);
-        if (!budget.allowed) throw new Error(budget.reason);
+        if (budget.allowed === false) throw new Error(budget.reason);
         chunks.push(value as unknown as BlobPart);
         if (Date.now() - lastProgress >= 150) {
           lastProgress = Date.now();
@@ -188,7 +188,7 @@ export async function saveLinkOffline({
 
   signal?.throwIfAborted();
   const decision = canDownload(null);
-  if (!decision.allowed) throw new Error(decision.reason);
+  if (decision.allowed === false) throw new Error(decision.reason);
   const resolvedUrl = parseStorageUrl(url)
     ? await refreshSignedStorageUrl(url).catch(() => url)
     : url;
