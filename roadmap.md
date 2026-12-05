@@ -22,6 +22,9 @@
 - [x] Add a Hide/Show toggle for optional storage details — browser verified
 
 - [x] Commit and deliver the library changes to GitHub; create a review PR and merge into main
-- [ ] Build APK — blocked: GitHub reports zero workflows; Android and its original APK workflow are archived reference only, and the migrated web project has no compatible active Android build
+- [x] Prepare v1.2.39 from the exact v1.2.38 Android source with 11 My Library source/test files; 13 library regression tests passed locally; release commit 3aa63b394b946e2b21c4fdf93694fe4400faaea9 and tag v1.2.39 created through GitHub API
+- [ ] Verify v1.2.39 workflow execution and download the released APK — initial run failed on three DownloadDecision type errors; corrected Android source saved as 4470a920452caec8699c7ddea7093b074ff378b9 on release/apk-v1.2.39; dispatch-only main workflow rebuilds that source while preserving the existing tag
+- [x] Reauthorize and verify GitHub API after the 2026-12-05 workspace move — repository calls work after reauthorization
+- [ ] Fix the reported v1.2.39 APK build failure and rebuild with My Library updates
 
 - [x] Add a reveal control for the floating tools that auto-hides after exactly 3 seconds — clock tests and mobile browser verified
