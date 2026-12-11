@@ -3,8 +3,8 @@
 ## Autoscroll Sheet — portrait/landscape and reset
 - [x] Add one-click complete reset, keyboard-safe sheet and authoritative PDF totals; all 114 web tests and 33 exact Android-source tests passed, including 10000-page reverse revision and 300000-page validation. Browser portrait and landscape 25–50 revision and both Reset buttons passed; preview build OK.
 - [ ] Verify marked revision From/To controls with Android keyboard and rotated reader mode — ordinary landscape browser checks passed; actual Android keyboard requires user's phone.
-- [ ] Commit and sync web main; backport saved on release/apk-v1.2.42 at 7e32cd5ce35196f6de39096e382e05105cc06382, based on exact successful v1.2.41 source; dispatch fresh APK after sync.
-- [ ] Confirm fresh APK build result and deliver APK; physical keyboard checks require user's Android phone.
+- [x] Commit and sync web main (1ad2935, mirrored a2f0f37c019c0df7d8d650f01beef0d2b1c467d5); backport saved on release/apk-v1.2.42 at 7e32cd5ce35196f6de39096e382e05105cc06382, based on exact successful v1.2.41 source. v1.2.42 APK dispatch accepted, run 48748150773.
+- [ ] Confirm fresh APK build result and deliver APK — run 48748150773 dispatched; paused to preserve user's 5-credit reserve. Physical keyboard checks require user's Android phone.
 - [x] Preserve user's 5-credit reserve: latest balance 5.55; stop after saving and dispatching, without starting further verification.
 
 - [x] Import screens, components and assets; home page renders

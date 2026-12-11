@@ -15,5 +15,9 @@
     "src/components/video/FastPdfReader.tsx"
   ],
   "tests": "114 web tests and 33 exact Android-source autoscroll tests passed",
-  "verification": "Portrait and ordinary landscape 25\u201350 revision and both Reset buttons verified in browser; Android keyboard and rotated reader still need verification."
+  "verification": "Portrait and ordinary landscape 25\u201350 revision and both Reset buttons verified in browser; Android keyboard and rotated reader still need verification.",
+  "workflow_dispatch": "accepted",
+  "workflow_run": 48748150773,
+  "workflow_url": "https://github.com/MrAnujBabu/Navinbharat/actions/runs/48748150773",
+  "workflow_conclusion": "pending"
 }
