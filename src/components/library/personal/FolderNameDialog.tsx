@@ -11,6 +11,7 @@ import {
 import { Input } from "../../ui/input";
 import { Button } from "../../ui/button";
 import { toast } from "sonner";
+import { useKeyboardInset } from "../../../hooks/useKeyboardInset";
 
 export const FOLDER_COLOR_SWATCHES: string[] = [
   "hsl(210 60% 18%)",   // deep navy (default)
@@ -46,6 +47,7 @@ export default function FolderNameDialog({
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState(initialName);
+  const keyboardInset = useKeyboardInset();
   const [color, setColor] = useState<string | null>(
     initialColor ?? FOLDER_COLOR_SWATCHES[0]
   );
@@ -69,7 +71,13 @@ export default function FolderNameDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={(o) => !o && onCancel()}>
-      <AlertDialogContent className="max-w-sm">
+      <AlertDialogContent
+        className="max-w-sm max-h-[calc(100dvh-1.5rem)] overflow-y-auto"
+        style={{
+          top: `calc(50dvh - ${keyboardInset / 2}px)`,
+          maxHeight: `calc(100dvh - ${keyboardInset}px - 1.5rem)`,
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle className="text-center">{title}</AlertDialogTitle>
           {description && (
@@ -82,7 +90,6 @@ export default function FolderNameDialog({
               {fileName ? "File name" : "Folder Name"}
             </label>
             <Input
-              autoFocus
               aria-label={fileName ? "File name" : "Folder name"}
               disabled={busy}
               onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save(); } }}

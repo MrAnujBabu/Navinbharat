@@ -65,7 +65,6 @@ export default function FolderView({ folder, allFolders, onRefreshOuter, sort = 
     loading,
     error,
     refresh,
-    addFile,
     deleteItem,
     moveItem,
     renameItem,
@@ -193,34 +192,27 @@ export default function FolderView({ folder, allFolders, onRefreshOuter, sort = 
     e.target.value = "";
     if (!picked.length) return;
 
-    // Batch OOM guard — cap files per pick and combined size so the
-    // Android WebView isn't holding blob refs for 40+ large PDFs at once.
-    const MAX_FILES = 25;
-    const MAX_TOTAL_BYTES = 300 * 1024 * 1024;
-    let files = picked.slice(0, MAX_FILES);
-    let dropped = picked.length - files.length;
-    let running = 0;
-    files = files.filter((f) => {
-      if (running + f.size > MAX_TOTAL_BYTES) { dropped++; return false; }
-      running += f.size;
-      return true;
-    });
-    if (dropped > 0) {
-      toast(`${dropped} skipped (batch limit ${MAX_FILES} files / 300 MB).`);
-    }
-
-    for (let i = 0; i < files.length; i++) {
-      const f = files[i];
-      try {
-        await addFile(f);
-        toast.success(`Added "${f.name}"`);
-      } catch (err) {
-        toast.error((err as Error).message);
+    const progressId = toast.loading(`Saving 1 of ${picked.length} files...`);
+    try {
+      const { addFilesToFolder } = await import("../../../services/personalLibrary");
+      const result = await addFilesToFolder(folder.id, picked, "device", (done, total, name) => {
+        toast.loading(done < total ? `Saving ${done + 1} of ${total} files...` : `Saved ${total} files`, {
+          id: progressId, description: name,
+        });
+      });
+      if (result.failed.length || result.skipped.length) {
+        toast.error(`Saved ${result.added.length} of ${picked.length} files`, {
+          id: progressId,
+          description: result.failed[0]?.error || "Device storage is full. Free up space and try again.",
+        });
+      } else {
+        toast.success(`Added ${result.added.length} files`, { id: progressId });
       }
-      // Drop the ref so V8 can reclaim the blob between imports.
-      files[i] = null as unknown as File;
+      await refresh();
+      await onRefreshOuter();
+    } catch (err) {
+      toast.error((err as Error)?.message || "Could not add files", { id: progressId });
     }
-    await onRefreshOuter();
   };
 
 

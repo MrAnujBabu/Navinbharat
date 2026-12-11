@@ -48,6 +48,11 @@ interface Props {
 
 const DEFAULT_FOLDER_COLOR = "hsl(210 60% 18%)";
 
+type FolderNameAction =
+  | { kind: "create" }
+  | { kind: "subfolder"; folder: PersonalFolder }
+  | { kind: "rename"; folder: PersonalFolder };
+
 const fmtDate = (iso: string) => {
   try {
     const d = new Date(iso);
@@ -74,12 +79,9 @@ export default function FolderGrid({
   moveTargets = [],
   hideWhenEmpty = false,
 }: Props) {
-  const [newOpen, setNewOpen] = useState(false);
-
-  const [renameTarget, setRenameTarget] = useState<PersonalFolder | null>(null);
+  const [folderNameAction, setFolderNameAction] = useState<FolderNameAction | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PersonalFolder | null>(null);
   const [moveTarget, setMoveTarget] = useState<PersonalFolder | null>(null);
-  const [subfolderTarget, setSubfolderTarget] = useState<PersonalFolder | null>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
 
   // Compute item counts (direct children only) for each folder shown.
@@ -126,7 +128,7 @@ export default function FolderGrid({
         </h2>
         <button
           type="button"
-          onClick={() => setNewOpen(true)}
+          onClick={() => setFolderNameAction({ kind: "create" })}
           aria-label="New folder"
           className="h-9 w-9 rounded-lg border border-border bg-card hover:bg-accent/40 inline-flex items-center justify-center text-foreground transition-colors shadow-sm"
         >
@@ -190,11 +192,11 @@ export default function FolderGrid({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   {onCreateInside && (
-                    <DropdownMenuItem onClick={() => setSubfolderTarget(f)}>
+                    <DropdownMenuItem onClick={() => setFolderNameAction({ kind: "subfolder", folder: f })}>
                       <FolderPlus className="h-4 w-4 mr-2" /> New subfolder
                     </DropdownMenuItem>
                   )}
-                  <DropdownMenuItem onClick={() => setRenameTarget(f)}>
+                  <DropdownMenuItem onClick={() => setFolderNameAction({ kind: "rename", folder: f })}>
                     <Pencil className="h-4 w-4 mr-2" /> Rename
                   </DropdownMenuItem>
                   {onMove && (
@@ -234,37 +236,25 @@ export default function FolderGrid({
       )}
 
       <FolderNameDialog
-        open={newOpen}
-        title="Create Folder"
-        onCancel={() => setNewOpen(false)}
+        open={folderNameAction !== null}
+        title={
+          folderNameAction?.kind === "subfolder"
+            ? `New subfolder in "${folderNameAction.folder.name}"`
+            : folderNameAction?.kind === "rename"
+              ? "Rename folder"
+              : "Create Folder"
+        }
+        initialName={folderNameAction?.kind === "rename" ? folderNameAction.folder.name : ""}
+        initialColor={folderNameAction?.kind === "rename" ? folderNameAction.folder.color : null}
+        confirmLabel={folderNameAction?.kind === "rename" ? "Save" : "Create"}
+        onCancel={() => setFolderNameAction(null)}
         onConfirm={async (name, color) => {
-          setNewOpen(false);
-          await onCreate(name, color);
-        }}
-      />
-
-      <FolderNameDialog
-        open={!!subfolderTarget}
-        title={`New subfolder in "${subfolderTarget?.name ?? ""}"`}
-        onCancel={() => setSubfolderTarget(null)}
-        onConfirm={async (name, color) => {
-          const t = subfolderTarget;
-          setSubfolderTarget(null);
-          if (t && onCreateInside) await onCreateInside(t.id, name, color);
-        }}
-      />
-
-      <FolderNameDialog
-        open={!!renameTarget}
-        title="Rename folder"
-        initialName={renameTarget?.name || ""}
-        initialColor={renameTarget?.color || null}
-        confirmLabel="Save"
-        onCancel={() => setRenameTarget(null)}
-        onConfirm={async (name) => {
-          const t = renameTarget;
-          setRenameTarget(null);
-          if (t) await onRename(t.id, name);
+          const action = folderNameAction;
+          setFolderNameAction(null);
+          if (!action) return;
+          if (action.kind === "create") await onCreate(name, color);
+          if (action.kind === "subfolder" && onCreateInside) await onCreateInside(action.folder.id, name, color);
+          if (action.kind === "rename") await onRename(action.folder.id, name);
         }}
       />
 
