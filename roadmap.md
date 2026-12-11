@@ -48,13 +48,13 @@
 - [x] Add user-controlled cancellation to selected-file import progress.
 - [x] Add fast page-range revision (1500–1580), retaining reverse/autoscroll settings and all other features.
 - [x] Fix the marked overlapping import notification popup glitch — one stable notification; cancellation regression passes.
-- [ ] Connect GitHub API afresh after the December 11 workspace move, then deliver the verified fixes.
+- [x] Connect GitHub API afresh after the December 11 workspace move, then deliver the verified fixes — main received complete migrated source at 72eef9d75ade2868751c4c7ae188074a79c9d675.
 - [x] Ensure document Notes persist with their My Library PDF and are accessible offline — actual typed latest keystroke recovered with browser networking disabled.
 - [x] Fix Notes opening in landscape and keyboard/background blinking; inspect sibling reader paths — landscape composer screenshot verified; physical Android keyboard still needs a device.
 - [x] Keep revision navigation free of any artificial total-page ceiling (2000 was only a test document).
 - [x] Preserve all in-progress fixes across workspace moves and save verified changes before finishing.
 
 ## Remaining delivery — December 11
-- [ ] Deliver all committed My Library fixes to GitHub main without overwriting Android release history.
-- [ ] Prepare updated legacy Android source and dispatch the APK workflow; inspect its result.
-- [ ] Verify local PDF and Notes reopening with networking disabled; distinguish live deployment/device checks.
+- [x] Deliver all committed My Library fixes to GitHub main without overwriting Android release history.
+- [ ] Prepare updated legacy Android source and dispatch the APK workflow; inspect its result — first run failed on Array.at compatibility; corrected source 42044f46fed22c8729756c5582566c61a3b25f0b prepared with 39 selected files.
+- [ ] Verify local PDF and Notes reopening with networking disabled; distinguish live deployment/device checks — Notes recovered offline and landscape verified; preview PDF reopen cannot fetch its development worker. Live deployment revealed missing sw.js; generation now targets Nitro's actual public output directory, awaiting redeployment.

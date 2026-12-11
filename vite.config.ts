@@ -10,8 +10,10 @@
 import path from "node:path";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { pwaOutputPaths } from "./scripts/pwa-output";
 
 const stub = (f: string) => path.resolve(import.meta.dirname, "./src/lib", f);
+let clientOutputDirectory = "dist/client";
 
 export default defineConfig({
   tanstackStart: {
@@ -20,7 +22,16 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
-    plugins: [VitePWA({
+    plugins: [{
+      name: "nb-offline-client-output",
+      apply: "build",
+      enforce: "post",
+      configEnvironment(name, config) {
+        if (name === "client" && config.build?.outDir) {
+          clientOutputDirectory = config.build.outDir;
+        }
+      },
+    }, VitePWA({
       strategies: "generateSW",
       filename: "sw.js",
       outDir: "dist/client",
@@ -28,6 +39,11 @@ export default defineConfig({
       registerType: "autoUpdate",
       manifest: false,
       devOptions: { enabled: false },
+      integration: {
+        beforeBuildServiceWorker(options) {
+          Object.assign(options.workbox, pwaOutputPaths(clientOutputDirectory));
+        },
+      },
       workbox: {
         navigateFallback: null,
         cleanupOutdatedCaches: true,
