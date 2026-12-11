@@ -92,7 +92,7 @@ jobs:
         run: bun run typecheck
 
       - name: My Library regression tests
-        run: bunx vitest run src/services/__tests__/personalLibrary.test.ts src/hooks/__tests__/useTimedLibraryActions.test.tsx --maxWorkers=2
+        run: bunx vitest run src/services/__tests__/personalLibrary.test.ts src/hooks/__tests__/useTimedLibraryActions.test.tsx src/lib/__tests__/pdfErrors.test.ts src/components/library/personal/FolderGrid.test.tsx --maxWorkers=2
 
       - name: Repo guards
         run: |
@@ -319,7 +319,7 @@ jobs:
           tag_name: ${{ inputs.release_tag }}
           name: Naveen Bharat ${{ inputs.release_tag }}
           body: |
-            Android source: ${{ inputs.source_commit }} (v1.2.38 plus tested My Library updates and build compatibility fixes).
+            Android source: ${{ inputs.source_commit }} (legacy Android configuration plus tested My Library import, PDF retry, and folder dialog fixes).
             The existing tag is preserved; the source commit above identifies the exact APK build.
           files: android/app/build/outputs/apk/release/Naveen-Bharat.apk
           generate_release_notes: true

@@ -34,3 +34,6 @@
 - [x] Add a reveal control for the floating tools that auto-hides after exactly 3 seconds — clock tests and mobile browser verified
 - [x] Remove artificial selected-file batch caps in both library pickers; attempt every file sequentially with 100 ms pauses and live progress. Removed selected-file size/dedup rejection; 15 service tests passed, including 51 files, >300 MB sizes, pacing and real quota exhaustion; preview build clean.
 - [ ] Verify unlimited batch imports on the user's signed-in Android device — blocked: external Supabase cannot provide a sandbox sign-in session and no Android device is available; signed-out mobile preview has no runtime errors.
+- [x] Prepare v1.2.40 Android backport on release/apk-v1.2.40: 61a4bc4f953e797e9311a65443cc36a6e684e6f0; exactly 12 selected source/test files based on corrected v1.2.39 source, preserving native configuration and original Supabase imports; 22 regression tests passed locally.
+- [ ] Dispatch v1.2.40 APK workflow and confirm its GitHub Actions run.
+- [ ] Download v1.2.40 APK after successful signing/build and verify imports on a real Android phone — waits on: successful GitHub Actions run and user's device.
