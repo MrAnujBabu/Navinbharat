@@ -1568,6 +1568,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     return (
       <div
         ref={setScrollEl}
+        data-pdf-page-count={numPages || undefined}
         data-archive-virtualized={isArchiveSource(src) ? "true" : undefined}
         className={cn(
           "nb-pdf-surface absolute inset-0 overflow-y-auto overscroll-contain bg-neutral-100 [&_.react-pdf__Document]:w-full [&_.react-pdf__Page]:!mx-auto [&_.react-pdf__Page]:!w-full [&_.react-pdf__Page]:!max-w-full [&_.react-pdf__Page__canvas]:!h-auto [&_.react-pdf__Page__canvas]:!w-full [&_.react-pdf__Page__canvas]:!max-w-full [&_.react-pdf__Page__canvas]:!block [&_.annotationLayer_section]:!pointer-events-auto dark:bg-neutral-900",

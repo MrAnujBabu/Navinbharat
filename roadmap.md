@@ -1,5 +1,12 @@
 # Roadmap — Naveen Bharat migration
 
+## Autoscroll Sheet — portrait/landscape and reset
+- [x] Add one-click complete reset, keyboard-safe sheet and authoritative PDF totals; all 114 web tests and 33 exact Android-source tests passed, including 10000-page reverse revision and 300000-page validation. Browser portrait and landscape 25–50 revision and both Reset buttons passed; preview build OK.
+- [ ] Verify marked revision From/To controls with Android keyboard and rotated reader mode — ordinary landscape browser checks passed; actual Android keyboard requires user's phone.
+- [ ] Commit and sync web main; backport saved on release/apk-v1.2.42 at 7e32cd5ce35196f6de39096e382e05105cc06382, based on exact successful v1.2.41 source; dispatch fresh APK after sync.
+- [ ] Confirm fresh APK build result and deliver APK; physical keyboard checks require user's Android phone.
+- [x] Preserve user's 5-credit reserve: latest balance 5.55; stop after saving and dispatching, without starting further verification.
+
 - [x] Import screens, components and assets; home page renders
 - [x] Port 45 backend functions into the app (not yet verified against a live database)
 - [ ] Point the app at the user's external Supabase project — waits on: project URL and publishable (anon) key from the user

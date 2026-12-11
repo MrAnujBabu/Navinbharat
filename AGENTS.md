@@ -60,3 +60,4 @@ use the editor.
 - Lazy PDF slots retain their estimated height throughout canvas creation and disable browser scroll anchoring on the reader. Why: temporary zero-height pages shifted instant chapter jumps and made loading flash.
 - Keep the browser boot module and CSS marked as package side effects. Why: declaring every module side-effect-free lets production tree shaking remove service-worker registration and other startup initialization.
 - Keep optional folder-target defaults referentially stable. Why: allocating a fresh empty array restarts the count effect after every state update and hangs React 18 APK folder tests.
+- Autoscroll reset stops both engines and clears only current-document overrides plus shared defaults; PDF validation prioritizes metadata and sheet sizing uses local rotation-frame coordinates. Why: prevent resumed stale settings, virtualized page-count shrinkage and rotated keyboard touch misalignment.

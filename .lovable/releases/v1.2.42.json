@@ -1,0 +1,19 @@
+{
+  "version": "1.2.42",
+  "branch": "release/apk-v1.2.42",
+  "previous_source": "eb8b9abcb9cf13edf3620fc0ab6697f63688b726",
+  "source_commit": "7e32cd5ce35196f6de39096e382e05105cc06382",
+  "files": [
+    "src/components/viewer/AutoScrollSheet.tsx",
+    "src/components/viewer/AutoScrollFab.tsx",
+    "src/hooks/useAutoScroll.ts",
+    "src/hooks/__tests__/useAutoScrollRevision.test.tsx",
+    "src/hooks/__tests__/useAutoScrollBridgeRevision.test.tsx",
+    "src/lib/reader/autoscrollSheetViewport.ts",
+    "src/lib/reader/documentPageCount.ts",
+    "src/lib/reader/__tests__/autoscrollSheetViewport.test.ts",
+    "src/components/video/FastPdfReader.tsx"
+  ],
+  "tests": "114 web tests and 33 exact Android-source autoscroll tests passed",
+  "verification": "Portrait and ordinary landscape 25\u201350 revision and both Reset buttons verified in browser; Android keyboard and rotated reader still need verification."
+}
