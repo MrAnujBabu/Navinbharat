@@ -81,5 +81,5 @@
 - [ ] Verify v1.2.41 on a physical Android phone: keyboard/white-strip behavior, actual Botany 337 MB import speed and cold offline reading — waits on user's device; APK successfully built and delivered.
 
 - [x] Rotation keeps page, settings and autoscroll; real page sizes for slots; dark placeholders for dark PDFs
-- [ ] Commit, sync GitHub main, backport to Android release branch, dispatch APK
+- [x] Commit, sync GitHub main, backport to Android release branch, dispatch APK (v1.2.43 run 48754395785)
 - [ ] Check Sentry issues (connect Sentry chat connector)

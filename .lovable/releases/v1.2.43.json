@@ -1,0 +1,21 @@
+{
+  "version": "1.2.43",
+  "branch": "release/apk-v1.2.43",
+  "previous_source": "7e32cd5ce35196f6de39096e382e05105cc06382",
+  "source_commit": "495f273830e8e59669f930a691d9e589a4bb9e43",
+  "files": [
+    "src/components/library/DocReaderShell.tsx",
+    "src/components/video/FastPdfReader.tsx",
+    "src/components/viewer/AutoScrollFab.tsx",
+    "src/components/viewer/ReaderOverlays.tsx",
+    "src/hooks/useAutoScroll.ts",
+    "src/index.css",
+    "src/lib/reader/pageSlots.ts",
+    "src/lib/reader/__tests__/pageSlots.test.ts"
+  ],
+  "tests": "119 web tests passed; Android files syntax-checked",
+  "verification": "Unit-tested rotation anchor, real page sizes and dark tone; browser and physical Android rotation not yet verified.",
+  "workflow_run": 48754395785,
+  "workflow_url": "https://github.com/MrAnujBabu/Navinbharat/actions/runs/48754395785",
+  "workflow_conclusion": "pending"
+}
