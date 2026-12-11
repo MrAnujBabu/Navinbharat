@@ -23,8 +23,13 @@
 
 - [x] Commit and deliver the library changes to GitHub; create a review PR and merge into main
 - [x] Prepare v1.2.39 from the exact v1.2.38 Android source with 11 My Library source/test files; 13 library regression tests passed locally; release commit 3aa63b394b946e2b21c4fdf93694fe4400faaea9 and tag v1.2.39 created through GitHub API
-- [ ] Verify v1.2.39 workflow execution and download the released APK — initial run failed on three DownloadDecision type errors; corrected Android source saved as 4470a920452caec8699c7ddea7093b074ff378b9 on release/apk-v1.2.39; dispatch-only main workflow rebuilds that source while preserving the existing tag
-- [x] Reauthorize and verify GitHub API after the 2026-12-05 workspace move — repository calls work after reauthorization
-- [ ] Fix the reported v1.2.39 APK build failure and rebuild with My Library updates
+- [x] Correct the three reported DownloadDecision APK compilation errors; 13 My Library tests passed; corrected Android source saved as 4470a920452caec8699c7ddea7093b074ff378b9 on release/apk-v1.2.39
+- [x] Restore dispatch-only .github/workflows/build-apk.yml on GitHub main (ce1bd02c0de4406354e48f95293be64c30c6132d); builds explicit legacy source, runs library tests, and retains release signing checks
+- [ ] Rebuild v1.2.39 and download/verify the APK — blocked: dispatch returned provider 401 Bad credentials, harmless account probe returned credential_refresh_token_expired again after successful reauthorization; awaiting user's next authorization choice. Ready inputs: ref=main, version_name=1.2.39, source_commit=4470a920452caec8699c7ddea7093b074ff378b9, release_tag=v1.2.39
+- [ ] Restore working GitHub API authorization and deliver the latest status notes to main — blocked: Anuj's GitHub API authorization expired again; source fix and release workflow are already saved remotely
+- [ ] Investigate and fix the Sentry issues shown in the 2026-12-05 screenshot: JAVASCRIPT-REACT-S (ResponseException 546 at /downloads) and related JAVASCRIPT-REACT-6 (network error); confirm JAVASCRIPT-REACT-19 is an intentional release smoke event
+- [ ] Investigate and fix the issue shown in the 2026-12-07 screenshot and screen recording
+- [ ] Commit the verified Sentry PDF fix to GitHub main immediately; then finish the 2026-12-07 screenshot/recording fix
 
 - [x] Add a reveal control for the floating tools that auto-hides after exactly 3 seconds — clock tests and mobile browser verified
+- [ ] Remove artificial selected-file batch caps in My Library; import every selected file sequentially and release completed file references.

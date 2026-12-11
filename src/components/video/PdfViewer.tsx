@@ -83,6 +83,8 @@ const PdfViewerInner = forwardRef<PdfViewerHandle, PdfViewerProps>(
       let alive = true;
       void supabase.auth.getSession().then(() => {
         if (alive) setAuthVersion((value) => value + 1);
+      }).catch(() => {
+        // A temporary auth-network failure must not become an unhandled rejection.
       });
       const { data } = supabase.auth.onAuthStateChange(() => {
         if (alive) setAuthVersion((value) => value + 1);

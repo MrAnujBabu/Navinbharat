@@ -17,7 +17,7 @@ import "react-pdf/dist/Page/TextLayer.css";
 import { useLocalPdfSource } from "../../hooks/useLocalPdfSource";
 import { usePageSlotVisibility } from "../../hooks/usePageSlotVisibility";
 import { clampCanvasDpr, shouldReleaseDistantPages } from "../../lib/pdfCanvasBudget";
-import { classifyPdfError } from "../../lib/pdfErrors";
+import { classifyPdfError, getPdfHttpStatus, isRetryablePdfHttpStatus } from "../../lib/pdfErrors";
 import { pdfLog, pdfLogError } from "../../lib/pdfLog";
 import { cn } from "../../lib/utils";
 import { readerRouteForUrl, traceReader } from "../../lib/readerDiagnostics";
@@ -398,6 +398,8 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       let alive = true;
       void supabase.auth.getSession().then(({ data: sessionData }) => {
         if (alive) setAccessToken(sessionData.session?.access_token ?? null);
+      }).catch(() => {
+        if (alive) setAccessToken(null);
       });
       const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
         if (alive) setAccessToken(session?.access_token ?? null);
@@ -1002,12 +1004,11 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
           const msg = (err as Error)?.message || "";
           if (isAbortLike(err)) throw err;
           lastErr = err instanceof Error ? err : new Error(String(err));
-          const status = (lastErr as Error & { status?: number }).status ?? Number(msg.match(/HTTP\s+(\d{3})/i)?.[1] || 0);
+          const status = getPdfHttpStatus(lastErr);
           // Transport-level socket deaths ("Software caused connection abort",
           // "Failed to fetch") are transient on mobile networks — retry with
           // backoff instead of surfacing a scary document error.
-          const retryable =
-            status === 503 || status === 502 || status === 504 || status === 429 || isTransportDeath(err);
+          const retryable = isRetryablePdfHttpStatus(status) || isTransportDeath(err);
           if (!retryable || attempt === maxAttempts) break;
           traceReader(route, "retrying", "byte-fallback-retry", { attempt, status, message: msg.slice(0, 120) });
           await new Promise((resolve) => window.setTimeout(resolve, 500 * attempt));
@@ -1152,6 +1153,9 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
           }
           if (scheduleTransportRetry(msg)) return;
         }
+
+        const responseStatus = getPdfHttpStatus(err);
+        if (isRetryablePdfHttpStatus(responseStatus) && scheduleTransportRetry(`HTTP ${responseStatus}`)) return;
 
 
         const kind = classifyPdfError(err);

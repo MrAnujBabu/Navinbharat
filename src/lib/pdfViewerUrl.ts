@@ -30,6 +30,8 @@ let cachedAccessToken: string | null = null;
 // Prime the cache on module load.
 void supabase.auth.getSession().then(({ data }) => {
   cachedAccessToken = data.session?.access_token ?? null;
+}).catch(() => {
+  cachedAccessToken = null;
 });
 
 // Keep the cache fresh on sign-in / sign-out / token refresh.
