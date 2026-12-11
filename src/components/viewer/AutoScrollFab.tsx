@@ -6,6 +6,7 @@ import { tapHaptic, selectionHaptic } from "../../lib/native/haptics";
 import { lazyWithRetry } from "../../lib/lazyWithRetry";
 import { MAX_SPEED } from "./autoScrollLimits";
 import { parseRevisionRange } from "../../lib/reader/revisionRange";
+import { resolveDocumentPageCount } from "../../lib/reader/documentPageCount";
 import { roundLabel } from "../../lib/reader/loopRounds";
 
 /* The settings sheet (FSRS deck options, sliders, forecast) is a second-tap
@@ -17,7 +18,7 @@ import { useAutoScroll } from "../../hooks/useAutoScroll";
 import { MAX_LIST_LENGTH } from "../../lib/reader/dwellEngine";
 import { FromBridge, isTrustedBridgeMessage } from "../../lib/reader/bridgeProtocol";
 import { buildShuffleRoute, deckStats, forecastDue } from "../../lib/reader/fsrsScheduler";
-import { loadShufflePrefs, saveShufflePrefs, type ShufflePrefs } from "../../lib/reader/shufflePrefs";
+import { DEFAULT_SHUFFLE_PREFS, loadShufflePrefs, saveShufflePrefs, type ShufflePrefs } from "../../lib/reader/shufflePrefs";
 import { loadDeck, resetDeck } from "../../lib/reader/shuffleDeck";
 
 
@@ -68,6 +69,7 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
     loopRound,
     loopDir,
     revisionRange, startRevision, clearRevisionRange,
+    resetAllSettings: resetEngineSettings,
   } = useAutoScroll({ targetRef, iframeRef, docKey });
   const looping = active && !!loop?.enabled && loopRound > 0;
   // While looping the arrow follows the live leg (down, then back up).
@@ -136,19 +138,7 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
   }, [iframeRef]);
 
   const resolvePageCount = (): number => {
-    const root = targetRef?.current;
-    // `[data-page]` is the reader's per-page wrapper and stays mounted for the
-    // whole document (that's what the page pill counts). `.react-pdf__Page`
-    // only exists for *rendered* pages, so on a virtualised document it would
-    // shrink the deck to the visible window (30-page PDF → 11-page deck).
-    const marked = root?.querySelectorAll<HTMLElement>("[data-page]") ?? [];
-    let maxPage = 0;
-    marked.forEach((node, i) => {
-      const n = Number(node.dataset.page) || i + 1;
-      if (n > maxPage) maxPage = n;
-    });
-    const dom = Math.max(maxPage, root?.querySelectorAll(".react-pdf__Page").length ?? 0);
-    return Math.max(dom, bridgePages);
+    return resolveDocumentPageCount(targetRef?.current, bridgePages);
   };
 
 
@@ -204,6 +194,16 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
     resetDeck(docKey);
     applyShuffle();
     toast.success("Revision memory reset — sab pages fir se naye.");
+  };
+
+  const resetAllSettings = () => {
+    resetEngineSettings();
+    setRevisionFromText(""); setRevisionToText(""); setRevisionError("");
+    setCustomText(""); setRouteText("");
+    setShuffleFromText(""); setShuffleToText("");
+    setPrefsState({ ...DEFAULT_SHUFFLE_PREFS });
+    saveShufflePrefs({ ...DEFAULT_SHUFFLE_PREFS });
+    toast.success("Autoscroll settings reset to default");
   };
 
   const shufflePageCount = resolvePageCount();
@@ -425,6 +425,7 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
       {open && (
         <Suspense fallback={null}>
         <AutoScrollSheet
+          resetAllSettings={resetAllSettings}
           revisionRange={revisionRange}
           revisionFromText={revisionFromText} setRevisionFromText={setRevisionFromText}
           revisionToText={revisionToText} setRevisionToText={setRevisionToText}

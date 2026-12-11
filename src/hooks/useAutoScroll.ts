@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { measureRevisionPages, revisionScrollBounds, revisionDwell, type RevisionRange } from "../lib/reader/revisionRange";
-import { safeGet, safeSet } from "../lib/storage";
+import { safeGet, safeSet, safeRemove } from "../lib/storage";
 import {
   DEFAULT_DWELL,
   clampDwellSeconds,
@@ -1011,7 +1011,40 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
     start();
   }, [start]);
 
+  const resetAllSettings = useCallback(() => {
+    deactivate();
+    pausedRef.current = false;
+    resumedRef.current = true;
+    speedRef.current = 1;
+    reverseRef.current = false;
+    dirRef.current = startDirRef.current = dwellDirRef.current = 1;
+    loopRef.current = { enabled: false, rounds: 0 };
+    loopRoundRef.current = 0;
+    dwellRef.current = { ...DEFAULT_DWELL, pages: [], route: [] };
+    dwellUntilRef.current = 0;
+    dwellPageRef.current = null;
+    dwellKeyRef.current = null;
+    routeIdxRef.current = routeStopRef.current = 0;
+    visitRef.current = null;
+    visitedRef.current.clear();
+    endWaitRef.current = iframeEdgeSinceRef.current = 0;
+    _setSpeed(1);
+    _setReverse(false);
+    _setDwell(dwellRef.current);
+    _setLoop(loopRef.current);
+    setLoopRound(0);
+    setLoopDir(1);
+    saveRevisionRange(null);
+    pushDwellToIframe(dwellRef.current);
+    for (const key of [SPEED_KEY, REVERSE_KEY, DWELL_KEY, LOOP_KEY]) safeRemove(key);
+    safeSet(LOOP_KEY, JSON.stringify(loopRef.current));
+    if (docKey) {
+      for (const key of [perDocSpeedKey(docKey), perDocReverseKey(docKey), perDocDwellKey(docKey), perDocLoopKey(docKey), perDocActiveKey(docKey), `nb_revision_range:${docKey}`]) safeRemove(key);
+    }
+  }, [deactivate, docKey, iframeRef, saveRevisionRange, pushDwellToIframe]);
+
   return {
+    resetAllSettings,
     active,
     speed,
     setSpeed,

@@ -30,6 +30,16 @@ function setup() {
 }
 
 describe("iframe revision manual repositioning", () => {
+  it("reset stops iframe revision and ignores stale boundary messages", () => {
+    const { result, send } = setup();
+    act(() => result.current.resetAllSettings());
+    now += 2000;
+    send({ type: FromBridge.state, atEnd: true, atStart: false });
+    expect(result.current.active).toBe(false);
+    expect(result.current.revisionRange).toBeNull();
+    expect(result.current.loop).toEqual({ enabled: false, rounds: 0 });
+    expect(result.current.speed).toBe(1);
+  });
   it("requires both the lower and upper range boundary to finish one round", () => {
     const { result, send } = setup();
     send({ type: FromBridge.state, atEnd: true, atStart: false });

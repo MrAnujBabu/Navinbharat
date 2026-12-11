@@ -14,6 +14,7 @@ import {
 import { DWELL_SLIDER_STEPS, dwellStepIndex } from "../../lib/reader/dwellEngine";
 import type { DeckStats } from "../../lib/reader/fsrsScheduler";
 import { LOOP_ROUND_PRESETS, formatRounds, type LoopSettings } from "../../lib/reader/loopRounds";
+import { autoscrollSheetViewport } from "../../lib/reader/autoscrollSheetViewport";
 
 
 /** Ceiling shared by the slider and `setSpeed`'s clamp in `useAutoScroll`. */
@@ -42,6 +43,7 @@ const PARITIES: { value: DwellParity; label: string }[] = [
 export const fmtSpeed = (n: number) => String(Math.round(n * 100) / 100);
 
 interface Props {
+  resetAllSettings: () => void;
   revisionRange: RevisionRange | null;
   revisionFromText: string; setRevisionFromText: (value: string) => void;
   revisionToText: string; setRevisionToText: (value: string) => void;
@@ -95,6 +97,7 @@ interface Props {
  * are wired by the parent.
  */
 export default function AutoScrollSheet({
+  resetAllSettings,
   revisionRange, revisionFromText, setRevisionFromText, revisionToText, setRevisionToText, revisionError, applyRevision, clearRevisionRange,
   onClose,
   speed,
@@ -129,24 +132,34 @@ export default function AutoScrollSheet({
   useEffect(() => {
     const viewport = window.visualViewport;
     const backdrop = backdropRef.current;
-    if (!viewport || !backdrop) return;
+    if (!backdrop) return;
     let frame = 0;
     const sync = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        backdrop.style.height = `${Math.round(viewport.height)}px`;
-        backdrop.style.top = `${Math.round(viewport.offsetTop)}px`;
+        const host = backdrop.closest<HTMLElement>("[data-reader-portal-host]");
+        const rotated = host && getComputedStyle(host).transform !== "none" ? host.clientHeight : 0;
+        const bounds = autoscrollSheetViewport(viewport?.height ?? window.innerHeight, viewport?.offsetTop ?? 0, window.innerHeight, rotated);
+        backdrop.style.height = `${Math.round(bounds.height)}px`;
+        backdrop.style.top = `${Math.round(bounds.top)}px`;
+        backdrop.dataset.compact = bounds.height < 260 ? "true" : "false";
+        const input = document.activeElement;
+        if (input instanceof HTMLElement && sheetRef.current?.contains(input) && input.matches("input:not([type=range]), textarea, [contenteditable=true]")) input.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
       });
     };
     sync();
-    viewport.addEventListener("resize", sync);
-    viewport.addEventListener("scroll", sync);
+    viewport?.addEventListener("resize", sync);
+    viewport?.addEventListener("scroll", sync);
+    window.addEventListener("resize", sync);
+    backdrop.addEventListener("focusin", sync);
     return () => {
       cancelAnimationFrame(frame);
-      viewport.removeEventListener("resize", sync);
-      viewport.removeEventListener("scroll", sync);
+      viewport?.removeEventListener("resize", sync);
+      viewport?.removeEventListener("scroll", sync);
+      window.removeEventListener("resize", sync);
+      backdrop.removeEventListener("focusin", sync);
     };
-  }, []);
+  }, [sheetRef]);
   const routeStops = dwell?.route ?? [];
   const routeLike =
     dwell.enabled && (dwell.parity === "route" || dwell.parity === "shuffle") && routeStops.length > 0;
@@ -178,14 +191,16 @@ export default function AutoScrollSheet({
         data-testid="autoscroll-sheet"
         tabIndex={-1}
         onKeyDown={onSheetKeyDown}
-        className="nb-autoscroll-panel flex w-full max-w-sm flex-col overflow-hidden rounded-t-2xl bg-card shadow-xl outline-none sm:rounded-2xl max-h-[85dvh] [@media(max-height:520px)]:h-full [@media(max-height:520px)]:max-h-none [@media(max-height:520px)]:max-w-xs [@media(max-height:520px)]:rounded-none [@media(max-height:520px)]:rounded-l-2xl"
+        className="nb-autoscroll-panel min-h-0 flex w-full max-w-sm flex-col overflow-hidden rounded-t-2xl bg-card shadow-xl outline-none sm:rounded-2xl max-h-[min(85dvh,100%)] [@media(max-height:520px)]:h-full [@media(max-height:520px)]:max-h-full [@media(max-height:520px)]:max-w-xs [@media(max-height:520px)]:rounded-none [@media(max-height:520px)]:rounded-l-2xl [[data-compact=true]_&]:h-full [[data-compact=true]_&]:max-h-full"
         onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
       >
-        <div className="shrink-0 px-5 pt-2">
-          <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-muted sm:hidden" aria-hidden="true" />
-          <div className="mb-3 flex items-center justify-between">
+        <div className="shrink-0 px-5 pt-2 [[data-compact=true]_&]:pt-0">
+          <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-muted sm:hidden [[data-compact=true]_&]:hidden" aria-hidden="true" />
+          <div className="mb-2 flex items-center justify-between gap-2 [[data-compact=true]_&]:mb-0">
             <h3 id="nb-autoscroll-sheet-title" className="text-sm font-semibold">Autoscroll speed</h3>
-            <span className="text-xs tabular-nums text-muted-foreground">{fmtSpeed(speed)}x</span>
+            <div className="flex items-center gap-2"><span className="text-xs tabular-nums text-muted-foreground">{fmtSpeed(speed)}x</span><Button variant="ghost" size="icon" className="h-8 w-8" onClick={resetAllSettings} aria-label="Reset autoscroll settings" title="Reset autoscroll settings"><RotateCcw className="h-4 w-4" /></Button></div>
           </div>
         </div>
 
@@ -730,16 +745,10 @@ export default function AutoScrollSheet({
         </div>
 
         <div
-          className="shrink-0 border-t border-border bg-card px-5 pt-3"
-          style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}
+          className="shrink-0 flex gap-2 border-t border-border bg-card px-5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] [[data-compact=true]_&]:py-1"
         >
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-full rounded-lg bg-primary py-2 text-sm font-medium text-primary-foreground"
-          >
-            Done
-          </button>
+          <Button variant="outline" className="flex-1 [[data-compact=true]_&]:h-8" onClick={resetAllSettings}><RotateCcw className="mr-2 h-4 w-4" />Reset</Button>
+          <Button className="flex-1 [[data-compact=true]_&]:h-8" onClick={onClose}>Done</Button>
         </div>
       </div>
     </div>
