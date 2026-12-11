@@ -188,7 +188,7 @@ export default function MyLibrary() {
 
     if (importing) return;
     try {
-      const targetFolder = path.at(-1) ?? await getOrCreateFolder("General");
+      const targetFolder = path[path.length - 1] ?? await getOrCreateFolder("General");
       const res = await runImport(targetFolder.id, picked);
       if (res.cancelled.length) { await refresh(); if (!path.length) setPath([targetFolder]); return; }
       await refresh();
