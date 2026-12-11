@@ -47,5 +47,8 @@
     "src/services/personalLibrary.ts"
   ],
   "previous_source": "42044f46fed22c8729756c5582566c61a3b25f0b",
-  "source_commit": "eb8b9abcb9cf13edf3620fc0ab6697f63688b726"
+  "source_commit": "eb8b9abcb9cf13edf3620fc0ab6697f63688b726",
+  "workflow_run": 48741961712,
+  "workflow_conclusion": "success",
+  "apk_sha256": "f57f074202d65cabb69a4175256a7739c251f92951e68f038a262a9cb01c1b37"
 }

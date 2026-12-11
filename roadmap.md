@@ -56,7 +56,7 @@
 
 ## Remaining delivery — December 11
 - [x] Deliver all committed My Library fixes to GitHub main without overwriting Android release history.
-- [ ] Inspect corrected APK build result — fixed Array.at compatibility and reproduced/repaired the folder-count infinite update; new source eb8b9abcb9cf13edf3620fc0ab6697f63688b726 retains legacy native configuration. Release regression tests passed locally; old stalled run cancelled.
+- [x] Inspect corrected APK build result — GitHub Actions run 48741961712 succeeded with source eb8b9abcb9cf13edf3620fc0ab6697f63688b726. Downloaded v1.2.41 APK is 25.64 MB; signing/smoke steps succeeded, ZIP integrity passed, local web entry and 21 plugins bundled, no remote boot URL or packaged source maps. 58 legacy-source regression tests passed; physical-device verification remains device-only.
 - [x] Verify local PDF and Notes reopening with networking disabled; live Vercel worker active, all 697 precache URLs returned 200, and a fresh offline tab reopened local PDF plus latest Notes text. Android hardware remains unverified.
 
 ## Additional autoscroll verification — December 11
@@ -70,3 +70,5 @@
 - [x] Replace the saved credential through the secure form; external Supabase credential probe returned 200. Warned the user to safely rotate the screenshot-exposed JWT secret.
 - [x] User set Vercel Production SUPABASE_SERVICE_ROLE_KEY and redeployed — live PDF request verified successfully. Vercel connector remains linked but lacks team access; no environment mutation was performed through it.
 - [x] Repair APK folder-count rerender loop and verify on the exact legacy source; FolderGrid regression passes with original dependencies. Full web suite: 103 tests passed. Corrected Android source saved separately without merging into web main.
+- [x] Measure heavy web imports through the actual file-picker button — 337 MiB synthetic PDF fixture saved in 5.37 seconds with networking disabled; both 337 MiB items read back in the library. This is a sandbox browser measurement, not a physical Android or Botany-file timing guarantee.
+- [ ] Verify v1.2.41 on a physical Android phone: keyboard/white-strip behavior, actual Botany 337 MB import speed and cold offline reading — waits on user's device; APK successfully built and delivered.
