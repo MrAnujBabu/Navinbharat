@@ -43,7 +43,7 @@
 - [x] Restore themed document-opening background.
 - [x] Repair public document relay without weakening paid-content authorization — eight access tests pass; live deployment still needs verification.
 - [x] Optimize large selected-file imports with byte progress and bounded memory — byte-integrity/cancellation tests pass; physical 337 MB timing remains device-only.
-- [ ] Verify saved-library offline reopening; record device/deployment limits.
+- [x] Verify saved-library offline reopening; live Vercel fresh offline tab opened an imported local PDF and recovered typed Notes. Physical Android remains device-only.
 - [x] Show the reader page number in landscape as well as portrait.
 - [x] Add user-controlled cancellation to selected-file import progress.
 - [x] Add fast page-range revision (1500–1580), retaining reverse/autoscroll settings and all other features.
@@ -56,12 +56,17 @@
 
 ## Remaining delivery — December 11
 - [x] Deliver all committed My Library fixes to GitHub main without overwriting Android release history.
-- [ ] Prepare updated legacy Android source and dispatch the APK workflow; inspect its result — first run failed on Array.at compatibility; corrected source 42044f46fed22c8729756c5582566c61a3b25f0b prepared with 39 selected files.
-- [ ] Verify local PDF and Notes reopening with networking disabled; distinguish live deployment/device checks — Notes recovered offline and landscape verified; preview PDF reopen cannot fetch its development worker. Live deployment revealed missing sw.js; generation now targets Nitro's actual public output directory, awaiting redeployment.
+- [ ] Inspect corrected APK build result — fixed Array.at compatibility and reproduced/repaired the folder-count infinite update; new source eb8b9abcb9cf13edf3620fc0ab6697f63688b726 retains legacy native configuration. Release regression tests passed locally; old stalled run cancelled.
+- [x] Verify local PDF and Notes reopening with networking disabled; live Vercel worker active, all 697 precache URLs returned 200, and a fresh offline tab reopened local PDF plus latest Notes text. Android hardware remains unverified.
 
 ## Additional autoscroll verification — December 11
-- [ ] Verify one revision round means down to the end and back up to the start.
-- [ ] Exercise manual page-20 repositioning near page 15 in the 15–28 range; check direction, pause/resume and round counting under demanding settings.
-- [ ] Inspect the reported cannot-automatically-merge PR status without overwriting branch history.
+- [x] Verify one revision round means down to the end and back up to the start — canvas and iframe tests passed.
+- [x] Exercise manual page-20 repositioning near page 15 in the 15–28 range; direction, pause/resume and round tests passed within the 103-test suite.
+- [x] Inspect the reported cannot-automatically-merge PR status without overwriting branch history — PR #31 is legacy APK source into web main; do not merge it, build the explicit Android source instead.
 
-- [ ] Investigate why live Vercel PDF relay cannot read configuration although the external Supabase service-role key is set.
+- [x] Investigate live Vercel PDF configuration — response identified missing SUPABASE_SERVICE_ROLE_KEY; user configured Vercel and live public Vedantu relay returned HTTP 206 with valid PDF bytes.
+- [x] Provide the Vercel environment-variable form link requested after the PR screenshot; warn against merging the legacy APK release branch into migrated web main.
+- [x] Open the secure service-role key form; EXTERNAL_SUPABASE_SERVICE_ROLE_KEY saved because SUPABASE_ is reserved in Lovable. Explain that saving in Lovable does not configure Vercel automatically.
+- [x] Replace the saved credential through the secure form; external Supabase credential probe returned 200. Warned the user to safely rotate the screenshot-exposed JWT secret.
+- [x] User set Vercel Production SUPABASE_SERVICE_ROLE_KEY and redeployed — live PDF request verified successfully. Vercel connector remains linked but lacks team access; no environment mutation was performed through it.
+- [x] Repair APK folder-count rerender loop and verify on the exact legacy source; FolderGrid regression passes with original dependencies. Full web suite: 103 tests passed. Corrected Android source saved separately without merging into web main.

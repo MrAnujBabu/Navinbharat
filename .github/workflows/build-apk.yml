@@ -92,7 +92,8 @@ jobs:
         run: bun run typecheck
 
       - name: My Library regression tests
-        run: bunx vitest run src/services/__tests__ src/hooks/__tests__/useTimedLibraryActions.test.tsx src/hooks/__tests__/useSelectedLibraryImport.test.tsx src/hooks/__tests__/useAutoScrollRevision.test.tsx src/lib/reader/__tests__ src/lib/__tests__/playerBusy.test.ts src/lib/__tests__/pdfErrors.test.ts src/components/library/reader/__tests__/NotesPanel.test.tsx src/components/library/personal/FolderGrid.test.tsx --maxWorkers=2
+        timeout-minutes: 5
+        run: bunx vitest run src/services/__tests__ src/hooks/__tests__/useTimedLibraryActions.test.tsx src/hooks/__tests__/useSelectedLibraryImport.test.tsx src/hooks/__tests__/useAutoScrollRevision.test.tsx src/hooks/__tests__/useAutoScrollBridgeRevision.test.tsx src/lib/reader/__tests__ src/lib/__tests__/playerBusy.test.ts src/lib/__tests__/pdfErrors.test.ts src/components/library/reader/__tests__/NotesPanel.test.tsx src/components/library/personal/FolderGrid.test.tsx --maxWorkers=2
 
       - name: Repo guards
         run: |

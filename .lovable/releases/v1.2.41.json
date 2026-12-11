@@ -7,6 +7,8 @@
     "src/App.tsx",
     "src/components/library/DocReaderShell.tsx",
     "src/components/library/personal/FolderView.tsx",
+    "src/components/library/personal/FolderGrid.tsx",
+    "src/components/library/personal/FolderGrid.test.tsx",
     "src/components/library/personal/MyLibrary.tsx",
     "src/components/library/reader/NotesPanel.tsx",
     "src/components/library/reader/__tests__/NotesPanel.test.tsx",
@@ -17,6 +19,7 @@
     "src/components/viewer/AutoScrollSheet.tsx",
     "src/components/viewer/ReaderOverlays.tsx",
     "src/hooks/__tests__/useAutoScrollRevision.test.tsx",
+    "src/hooks/__tests__/useAutoScrollBridgeRevision.test.tsx",
     "src/hooks/__tests__/useSelectedLibraryImport.test.tsx",
     "src/hooks/useAutoScroll.ts",
     "src/hooks/useSelectedLibraryImport.ts",
@@ -43,6 +46,6 @@
     "src/services/libraryNotes.ts",
     "src/services/personalLibrary.ts"
   ],
-  "previous_source": "8109146564ee6467793981b6d92f8a95d4d68768",
-  "source_commit": "42044f46fed22c8729756c5582566c61a3b25f0b"
+  "previous_source": "42044f46fed22c8729756c5582566c61a3b25f0b",
+  "source_commit": "eb8b9abcb9cf13edf3620fc0ab6697f63688b726"
 }

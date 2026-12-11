@@ -47,6 +47,8 @@ interface Props {
 }
 
 const DEFAULT_FOLDER_COLOR = "hsl(210 60% 18%)";
+// Keep omitted targets stable across count updates, including React 18 APKs.
+const EMPTY_MOVE_TARGETS: PersonalFolder[] = [];
 
 type FolderNameAction =
   | { kind: "create" }
@@ -76,7 +78,7 @@ export default function FolderGrid({
   onDelete,
   onMove,
   onReorder,
-  moveTargets = [],
+  moveTargets = EMPTY_MOVE_TARGETS,
   hideWhenEmpty = false,
 }: Props) {
   const [folderNameAction, setFolderNameAction] = useState<FolderNameAction | null>(null);
