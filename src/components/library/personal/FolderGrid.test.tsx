@@ -6,6 +6,7 @@ vi.mock("../../../lib/personalLibraryDB", () => ({
 }));
 
 import FolderGrid from "./FolderGrid";
+import { itemDB } from "../../../lib/personalLibraryDB";
 
 afterEach(cleanup);
 
@@ -31,5 +32,6 @@ describe("FolderGrid folder-name dialog", () => {
 
     await waitFor(() => expect(onCreate).toHaveBeenCalledWith("Study notes", expect.any(String)));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(itemDB.all).toHaveBeenCalledTimes(1);
   });
 });
