@@ -51,7 +51,7 @@ const registry: Record<string, () => Promise<Mod>> = {
 };
 
 /** Functions called by outside services (payment provider webhooks, scheduler). */
-export const PUBLIC_FUNCTIONS = new Set(["razorpay-webhook", "razorpay-refund-webhook", "settle-pending-payments"]);
+export const PUBLIC_FUNCTIONS = new Set(["razorpay-webhook", "razorpay-refund-webhook", "settle-pending-payments", "pdf-proxy"]);
 
 export async function runFunction(name: string, request: Request): Promise<Response> {
   const load = registry[name];

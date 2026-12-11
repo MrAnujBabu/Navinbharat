@@ -5,8 +5,12 @@ const env = {
   get(key: string): string | undefined {
     const v = process.env[key];
     if (v !== undefined && v !== "") return v;
-    // The source functions read the legacy anon key name.
-    if (key === "SUPABASE_ANON_KEY") return process.env["SUPABASE_PUBLISHABLE_KEY"];
+    // Only public configuration has VITE fallbacks; private keys never do.
+    if (key === "SUPABASE_URL") return process.env["VITE_SUPABASE_URL"];
+    if (key === "SUPABASE_ANON_KEY" || key === "SUPABASE_PUBLISHABLE_KEY") {
+      return process.env["SUPABASE_ANON_KEY"] || process.env["SUPABASE_PUBLISHABLE_KEY"] ||
+        process.env["VITE_SUPABASE_PUBLISHABLE_KEY"] || process.env["VITE_SUPABASE_ANON_KEY"];
+    }
     return undefined;
   },
 };

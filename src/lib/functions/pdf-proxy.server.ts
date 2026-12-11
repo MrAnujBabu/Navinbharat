@@ -58,18 +58,23 @@ const isOversize = (res: Response): boolean => {
 // Fire-and-forget metrics insert. We never await this — the reader's
 // perceived latency must not depend on Postgres. If SUPABASE_URL /
 // service-role key aren't present (local dev), we skip silently.
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY");
-const adminClient = SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
-  ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
-  : null;
+// Worker configuration is available at request time, not module evaluation.
+let SUPABASE_URL: string | undefined;
+let SUPABASE_ANON_KEY: string | undefined;
+let adminClient: ReturnType<typeof createClient> | null = null;
+function configureRuntime() {
+  SUPABASE_URL = Deno.env.get("SUPABASE_URL");
+  SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  adminClient = SUPABASE_URL && serviceKey
+    ? createClient(SUPABASE_URL, serviceKey, { auth: { persistSession: false } }) : null;
+}
 
 // AUTH: pdf-proxy streams paid course PDFs, so every request needs a valid
 // session. pdf.js loads the URL inside an <iframe>/worker that cannot set
 // request headers, so the JWT may arrive either in the Authorization header
 // or as a `?token=` query param.
-async function authenticate(req: Request): Promise<string | null> {
+async function authenticate(req: Request) {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
   let token = "";
   const authHeader = req.headers.get("Authorization");
@@ -85,7 +90,7 @@ async function authenticate(req: Request): Promise<string | null> {
     });
     const { data, error } = await client.auth.getUser(token);
     if (error || !data?.user?.id) return null;
-    return data.user.id;
+    return { id: data.user.id, client };
   } catch {
     return null;
   }
@@ -93,9 +98,9 @@ async function authenticate(req: Request): Promise<string | null> {
 
 // Mirror the lesson_pdfs SELECT RLS: staff bypass, else the drive id must map
 // to a free/preview lesson or a course the caller is actively enrolled in.
-async function authorizeDrive(userId: string, driveId: string): Promise<boolean> {
+async function authorizeDrive(userId: string, driveId: string, userClient: ReturnType<typeof createClient>): Promise<boolean> {
   if (!adminClient) return false;
-  const { data: roles } = await adminClient
+  const { data: roles } = await userClient
     .from("user_roles").select("role").eq("user_id", userId).in("role", ["admin", "teacher"]);
   if (roles && roles.length > 0) return true;
 
@@ -143,11 +148,13 @@ async function authorizeDrive(userId: string, driveId: string): Promise<boolean>
 // Resolves the target URL back to its owning lesson/course by matching
 // lesson_pdfs.file_url / notes.pdf_url / materials.file_url / lessons.class_pdf_url,
 // then allows staff / free lesson / active enrollment.
-async function authorizeUrl(userId: string, url: string): Promise<boolean> {
+async function authorizeUrl(userId: string | null, url: string, userClient?: ReturnType<typeof createClient>): Promise<boolean> {
   if (!adminClient) return false;
-  const { data: roles } = await adminClient
-    .from("user_roles").select("role").eq("user_id", userId).in("role", ["admin", "teacher"]);
-  if (roles && roles.length > 0) return true;
+  if (userId && userClient) {
+    const { data: roles } = await userClient
+      .from("user_roles").select("role").eq("user_id", userId).in("role", ["admin", "teacher"]);
+    if (roles && roles.length > 0) return true;
+  }
 
   // URL-encoding drift: admins paste links containing literal spaces
   // ("…/Suffer English /file.pdf") into the DB, while the browser/pdf.js sends
@@ -202,16 +209,19 @@ async function authorizeUrl(userId: string, url: string): Promise<boolean> {
   const lessonIds = new Set<string>();
   const courseIds = new Set<number>();
 
-  const { data: lp } = await adminClient
+  const { data: lp, error: lpError } = await adminClient
     .from("lesson_pdfs").select("lesson_id").in("file_url", urlVariants);
+  if (lpError) return false;
   lp?.forEach((r) => { if (r.lesson_id) lessonIds.add(r.lesson_id as string); });
 
-  const { data: nt } = await adminClient
+  const { data: nt, error: ntError } = await adminClient
     .from("notes").select("lesson_id").in("pdf_url", urlVariants);
+  if (ntError) return false;
   nt?.forEach((r) => { if (r.lesson_id) lessonIds.add(r.lesson_id as string); });
 
-  const { data: mt } = await adminClient
+  const { data: mt, error: mtError } = await adminClient
     .from("materials").select("course_id").in("file_url", urlVariants);
+  if (mtError) return false;
   mt?.forEach((r) => { if (r.course_id != null) courseIds.add(r.course_id as number); });
 
   // study_materials — admin uploads a Drive/CDN link here (external_url) or a
@@ -225,16 +235,19 @@ async function authorizeUrl(userId: string, url: string): Promise<boolean> {
     adminClient.from("study_materials").select("course_id").in("external_url", urlVariants),
     adminClient.from("study_materials").select("course_id").in("file_url", urlVariants),
   ]);
+  if (smExt.error || smFile.error) return false;
   smExt.data?.forEach((r) => { if (r.course_id != null) courseIds.add(r.course_id as number); });
   smFile.data?.forEach((r) => { if (r.course_id != null) courseIds.add(r.course_id as number); });
 
   // lesson_attachments — enrolled-user-visible chip attachments.
-  const { data: la } = await adminClient
+  const { data: la, error: laError } = await adminClient
     .from("lesson_attachments").select("lesson_id").in("file_url", urlVariants);
+  if (laError) return false;
   la?.forEach((r) => { if (r.lesson_id) lessonIds.add(r.lesson_id as string); });
 
-  const { data: lc } = await adminClient
+  const { data: lc, error: lcError } = await adminClient
     .from("lessons").select("course_id, is_free, is_preview").in("class_pdf_url", urlVariants);
+  if (lcError) return false;
 
   for (const r of lc ?? []) {
     if (r.is_free || r.is_preview) return true;
@@ -245,8 +258,9 @@ async function authorizeUrl(userId: string, url: string): Promise<boolean> {
   // admin uploader writes there for non-video lecture types). Without this
   // lookup every Google Docs/Sheets/CDN link stored that way resolves to
   // "courseIds empty → deny" and the reader shows a generic load failure.
-  const { data: lv } = await adminClient
+  const { data: lv, error: lvError } = await adminClient
     .from("lessons").select("course_id, is_free, is_preview").in("video_url", urlVariants);
+  if (lvError) return false;
 
   for (const r of lv ?? []) {
     if (r.is_free || r.is_preview) return true;
@@ -295,12 +309,16 @@ async function authorizeUrl(userId: string, url: string): Promise<boolean> {
           if (r.course_id != null) courseIds.add(r.course_id);
         }
       }
+    } else if (!userId) {
+      // Generic filenames cannot reliably establish that a URL is unowned.
+      return false;
     }
   }
 
   if (lessonIds.size > 0) {
-    const { data: ls } = await adminClient
+    const { data: ls, error: lsError } = await adminClient
       .from("lessons").select("course_id, is_free, is_preview").in("id", [...lessonIds]);
+    if (lsError) return false;
     for (const r of ls ?? []) {
       if (r.is_free || r.is_preview) return true;
       if (r.course_id != null) courseIds.add(r.course_id as number);
@@ -315,13 +333,14 @@ async function authorizeUrl(userId: string, url: string): Promise<boolean> {
   // signed-in caller read it; paid rows above still require enrollment.
   if (courseIds.size === 0) return lessonIds.size === 0;
 
+  if (!userId) return false;
   const { data: enr } = await adminClient
     .from("enrollments").select("course_id")
     .eq("user_id", userId).eq("status", "active").in("course_id", [...courseIds]);
   return !!(enr && enr.length > 0);
 }
 
-const metricsClient = adminClient;
+
 
 // Note: bucket file-size limit is enforced project-wide by Supabase Storage
 // (default 50 MiB on managed projects). We cap the tee-upload at 48 MB
@@ -334,6 +353,7 @@ async function ensureCacheBucketConfigured() { void bootstrapAttempted; }
 
 
 function recordMetric(row: { event: string; drive_id?: string | null; tier?: string | null; last_status?: number | null; last_content_type?: string | null }) {
+  const metricsClient = adminClient;
   if (!metricsClient) return;
   // Never let a logging failure surface to the caller.
   try {
@@ -364,7 +384,7 @@ async function tryCacheRedirect(driveId: string): Promise<Response | null> {
       status: 302,
       headers: headersWithCors({
         Location: data.signedUrl,
-        "Cache-Control": "public, max-age=300",
+        "Cache-Control": "private, no-store",
         "X-Pdf-Cache": "hit",
       }),
     });
@@ -481,7 +501,7 @@ async function tryRemoteCacheRedirect(url: string): Promise<Response | null> {
       status: 302,
       headers: headersWithCors({
         Location: data.signedUrl,
-        "Cache-Control": "public, max-age=300",
+        "Cache-Control": "private, no-store",
         "X-Pdf-Cache": "hit",
       }),
     });
@@ -607,10 +627,11 @@ function dropSharedArchiveNode(itemId: string): void {
 
 
 Deno.serve(async (req) => {
+  configureRuntime();
   // Best-effort one-time bucket config (fire-and-forget; no await).
   ensureCacheBucketConfigured();
   // Admin-managed PDF host allowlist (cached 60s; no per-request DB hit).
-  await refreshDynamicPdfHosts();
+
 
 
   if (req.method === "OPTIONS") {
@@ -630,14 +651,19 @@ Deno.serve(async (req) => {
     const id = input.searchParams.get("id") || "";
 
     // Require a valid session for every proxied fetch (paid course content).
-    const userId = await authenticate(req);
-    if (!userId) {
+    const session = await authenticate(req);
+    const userId = session?.id ?? null;
+    // Only URL/Office branches can resolve verified unowned public links.
+    // Drive and archive metadata paths retain their session gate.
+    if (!userId && kind !== "url" && kind !== "office") {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
         headers: headersWithCors({ "Content-Type": "application/json" }),
       });
     }
 
+
+    await refreshDynamicPdfHosts();
 
     // kind=archive → archive.org item. Resolve the item's first PDF file via
     // the public metadata API, then stream it through the same guarded path.
@@ -650,7 +676,7 @@ Deno.serve(async (req) => {
           headers: headersWithCors({ "Content-Type": "application/json" }),
         });
       }
-      if (!(await authorizeUrl(userId, original))) {
+      if (!(await authorizeUrl(userId, original, session?.client))) {
         return new Response(JSON.stringify({ error: "Not authorized for this file" }), {
           status: 403,
           headers: headersWithCors({ "Content-Type": "application/json" }),
@@ -746,7 +772,7 @@ Deno.serve(async (req) => {
           headers: headersWithCors({ "Content-Type": "application/json" }),
         });
       }
-      if (!(await authorizeUrl(userId, target))) {
+      if (!(await authorizeUrl(userId, target, session?.client))) {
         return new Response(JSON.stringify({ error: "Not authorized for this file" }), {
           status: 403,
           headers: headersWithCors({ "Content-Type": "application/json" }),
@@ -788,9 +814,14 @@ Deno.serve(async (req) => {
           headers: headersWithCors({ "Content-Type": "application/json" }),
         });
       }
+      if (!adminClient) {
+        return new Response(JSON.stringify({ error: "Document access is not configured on this deployment" }), {
+          status: 503, headers: headersWithCors({ "Content-Type": "application/json" }),
+        });
+      }
       // Enrollment/ownership gate — mirrors the Drive branch below so the
       // generic CDN proxy can't be used to bypass payment for paid PDFs.
-      if (!(await authorizeUrl(userId, target))) {
+      if (!(await authorizeUrl(userId, target, session?.client))) {
         return new Response(JSON.stringify({ error: "Not authorized for this file" }), {
           status: 403,
           headers: headersWithCors({ "Content-Type": "application/json" }),
@@ -865,7 +896,7 @@ Deno.serve(async (req) => {
 
     // Enrollment/ownership gate — mirrors the lesson_pdfs SELECT RLS so this
     // proxy can't be used to bypass payment for Drive-hosted lecture PDFs.
-    if (!(await authorizeDrive(userId, id))) {
+    if (!(await authorizeDrive(userId, id, session?.client))) {
       return new Response(JSON.stringify({ error: "Not authorized for this file" }), {
         status: 403,
         headers: headersWithCors({ "Content-Type": "application/json" }),
@@ -918,8 +949,8 @@ Deno.serve(async (req) => {
     const upstreamType = safeUpstream.headers.get("content-type") || "application/pdf";
     const outHeaders: Record<string, string> = {
       "Content-Type": upstreamType,
-      "Cache-Control": "public, max-age=86400, s-maxage=86400, immutable, no-transform",
-      "CDN-Cache-Control": "public, max-age=86400, immutable, no-transform",
+      "Cache-Control": "private, no-store",
+
       "Cache-Tag": `drive:${id}`,
       "Accept-Ranges": "none",
       "Content-Encoding": "identity",
@@ -1437,8 +1468,8 @@ async function relayUpstream(upstream: Response, method: string, range: string |
 
   const outHeaders: Record<string, string> = {
     "Content-Type": upstream.headers.get("content-type") || "application/pdf",
-    "Cache-Control": "public, max-age=86400, s-maxage=86400, immutable",
-    "CDN-Cache-Control": "public, max-age=86400, immutable",
+    "Cache-Control": "private, no-store",
+
     "Accept-Ranges": upstream.headers.get("accept-ranges") || "bytes",
   };
   for (const h of ["content-range", "etag", "last-modified"]) {

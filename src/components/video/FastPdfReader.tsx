@@ -282,7 +282,7 @@ function LazyPage({
       data-page={pageNumber}
       data-page-rendered={render ? "true" : "false"}
       className="mx-auto flex w-full justify-start overflow-hidden"
-      style={{ maxWidth: width }}
+      style={{ maxWidth: width, minHeight: placeholderHeight }}
     >
       {render ? (
         <Page
@@ -1574,7 +1574,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
           zoom > 1 ? "overflow-x-auto" : "overflow-x-hidden"
         )}
         onClick={onSurfaceTap}
-        style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y pinch-zoom" }}
+        style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y pinch-zoom", overflowAnchor: "none" }}
       >
         {/* No in-surface load strip: the blocking `ReaderProgress` overlay
             already shows spinner + percent + bar, and this sticky 1px bar

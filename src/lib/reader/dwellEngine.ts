@@ -78,7 +78,7 @@ export const dwellStepIndex = (seconds: number): number => {
 };
 
 /** Largest page number a student can meaningfully type. */
-export const MAX_PAGE_NUMBER = 100000;
+export const MAX_PAGE_NUMBER = Number.MAX_SAFE_INTEGER;
 /**
  * Hard cap on how many pages a list may hold. The list is scanned inside the
  * per-frame dwell loop, so an unbounded paste would tax every animation frame.

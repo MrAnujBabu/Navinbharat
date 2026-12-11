@@ -37,3 +37,24 @@
 - [x] Prepare v1.2.40 Android backport on release/apk-v1.2.40: 61a4bc4f953e797e9311a65443cc36a6e684e6f0; exactly 12 selected source/test files based on corrected v1.2.39 source, preserving native configuration and original Supabase imports; 22 regression tests passed locally.
 - [ ] Dispatch v1.2.40 APK workflow and confirm its GitHub Actions run.
 - [ ] Download v1.2.40 APK after successful signing/build and verify imports on a real Android phone — waits on: successful GitHub Actions run and user's device.
+
+## My Library — December 11 fixes
+- [x] Stabilize keyboard/immersive resizing and autoscroll sheet — regression tests pass; physical Android keyboard check remains device-only.
+- [x] Restore themed document-opening background.
+- [x] Repair public document relay without weakening paid-content authorization — eight access tests pass; live deployment still needs verification.
+- [x] Optimize large selected-file imports with byte progress and bounded memory — byte-integrity/cancellation tests pass; physical 337 MB timing remains device-only.
+- [ ] Verify saved-library offline reopening; record device/deployment limits.
+- [x] Show the reader page number in landscape as well as portrait.
+- [x] Add user-controlled cancellation to selected-file import progress.
+- [x] Add fast page-range revision (1500–1580), retaining reverse/autoscroll settings and all other features.
+- [x] Fix the marked overlapping import notification popup glitch — one stable notification; cancellation regression passes.
+- [ ] Connect GitHub API afresh after the December 11 workspace move, then deliver the verified fixes.
+- [x] Ensure document Notes persist with their My Library PDF and are accessible offline — actual typed latest keystroke recovered with browser networking disabled.
+- [x] Fix Notes opening in landscape and keyboard/background blinking; inspect sibling reader paths — landscape composer screenshot verified; physical Android keyboard still needs a device.
+- [x] Keep revision navigation free of any artificial total-page ceiling (2000 was only a test document).
+- [x] Preserve all in-progress fixes across workspace moves and save verified changes before finishing.
+
+## Remaining delivery — December 11
+- [ ] Deliver all committed My Library fixes to GitHub main without overwriting Android release history.
+- [ ] Prepare updated legacy Android source and dispatch the APK workflow; inspect its result.
+- [ ] Verify local PDF and Notes reopening with networking disabled; distinguish live deployment/device checks.

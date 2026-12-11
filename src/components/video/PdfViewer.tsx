@@ -68,7 +68,7 @@ const mustUseIframe = (u: string) =>
 const PdfViewerInner = forwardRef<PdfViewerHandle, PdfViewerProps>(
   ({ url: rawUrl, title, filename, chromeVisible = true, onSurfaceTap, onFirstByte, initialPage, onPageChange, onReady, onZoomChange, showLoadingOverlay = true, readerId }, ref) => {
     // Screen protection removed here; only LessonView applies FLAG_SECURE for students.
-    useEffect(() => pushPlayerBusy(), []);
+    useEffect(() => pushPlayerBusy("document"), []);
 
     // Prefer an offline-downloaded copy when one exists for this URL.
     const { url: offlineUrl } = useOfflineResolvedUrl(rawUrl);

@@ -24,7 +24,7 @@ interface Props {
   docKey?: string;
   /** Soft-keyboard height, so the debug panel never hides behind it. */
   keyboardInset?: number;
-  /** Landscape readers hide the page chip so it never covers page text. */
+  /** Page navigation is available in portrait and landscape. */
   showPageChip?: boolean;
   /** Dock the autoscroll control into the reader header instead of floating it. */
   autoScrollAnchorEl?: HTMLElement | null;

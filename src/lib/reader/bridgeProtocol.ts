@@ -9,6 +9,7 @@
 
 /** Messages the parent sends *into* the reader iframe. */
 export const ToBridge = {
+  revisionRange: "nb-revision-range",
   ping: "nb-autoscroll-ping",
   tick: "nb-autoscroll-tick",
   dwell: "nb-autoscroll-dwell",
@@ -39,7 +40,7 @@ export type FromBridgeType = (typeof FromBridge)[keyof typeof FromBridge];
 
 export type BridgeMessage =
   | { type: typeof FromBridge.pong }
-  | { type: typeof FromBridge.state; atEnd?: boolean; scrollTop?: number }
+  | { type: typeof FromBridge.state; atEnd?: boolean; atStart?: boolean; scrollTop?: number }
   | { type: typeof FromBridge.dir; dir?: number }
   | { type: typeof FromBridge.dwelling; page?: number; until?: number }
   | { type: typeof FromBridge.routeDone; page?: number }

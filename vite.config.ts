@@ -8,6 +8,7 @@
 // hosting already compresses at the edge.
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import path from "node:path";
+import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 const stub = (f: string) => path.resolve(import.meta.dirname, "./src/lib", f);
@@ -19,6 +20,35 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
+    plugins: [VitePWA({
+      strategies: "generateSW",
+      filename: "sw.js",
+      outDir: "dist/client",
+      injectRegister: null,
+      registerType: "autoUpdate",
+      manifest: false,
+      devOptions: { enabled: false },
+      workbox: {
+        navigateFallback: null,
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
+        maximumFileSizeToCacheInBytes: 20 * 1024 * 1024,
+        globPatterns: ["**/*.{js,mjs,css,woff,woff2,wasm,png,webp,svg,html,bcmap,pfb,ttf}"],
+        runtimeCaching: [
+          {
+            urlPattern: ({ request, url, sameOrigin }) => sameOrigin && request.mode === "navigate" && !url.pathname.startsWith("/~oauth") && !url.pathname.startsWith("/api/"),
+            handler: "NetworkFirst",
+            options: { networkTimeoutSeconds: 3 },
+          },
+          {
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/assets/") && /\.(?:js|mjs|css|woff2?|wasm)$/.test(url.pathname),
+            handler: "CacheFirst",
+            options: { cacheName: "nb-hashed-assets" },
+          },
+        ],
+      },
+    })],
     define: {
       __BUNDLED_DEV__: JSON.stringify(process.env.NODE_ENV !== "production"),
       __COMMIT_SHA__: JSON.stringify(process.env.GITHUB_SHA ?? "dev"),

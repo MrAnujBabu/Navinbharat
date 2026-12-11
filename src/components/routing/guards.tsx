@@ -1,8 +1,13 @@
 // Route guards carried over from the source app's App.tsx.
-import { memo, useState, useEffect, forwardRef } from "react";
+import { memo, useState, useEffect, forwardRef, Suspense } from "react";
 import { Navigate, useLocation } from "@/lib/router-compat";
 import { useAuth } from "@/contexts/AuthContext";
 import { isNativeShellAtBoot, shouldWaitForNativeHome } from "@/lib/native/homeBootstrap";
+import { useOnlineStatus } from "@/hooks/useOnlineStatus";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
+
+const OfflineMyLibrary = lazyWithRetry(() => import("@/components/library/personal/MyLibrary"));
+
 import BrandMark from "@/components/brand/BrandMark";
 
 export const PageLoader = memo(() => (
@@ -25,6 +30,8 @@ PageLoader.displayName = "PageLoader";
 export const PublicRoute = forwardRef<unknown, { element: React.ReactElement }>(({ element }, _ref) => {
   const { isAuthenticated, isLoading } = useAuth();
   const location = useLocation();
+  const online = useOnlineStatus();
+  if (!online && location.pathname === "/") return <Navigate to="/downloads" replace />;
   // Capacitor injects its bridge before React mounts. Hold only native home,
   // avoiding a landing paint before the restored session redirects to dashboard.
   if (shouldWaitForNativeHome(location.pathname, isLoading, isNativeShellAtBoot())) return <PageLoader />;
@@ -78,3 +85,15 @@ export const AdminRoute = forwardRef<unknown, { element: React.ReactElement }>((
 });
 AdminRoute.displayName = "AdminRoute";
 
+
+/** Offline access exposes device-owned files only, never the course catalogue. */
+export function DeviceLibraryRoute({ element }: { element: React.ReactElement }) {
+  const online = useOnlineStatus();
+  if (online) return <ProtectedRoute element={element} />;
+  return (
+    <main className="min-h-dvh bg-background px-4 pt-4 pb-24">
+      <h1 className="mb-4 text-lg font-semibold">My Library</h1>
+      <Suspense fallback={<PageLoader />}><OfflineMyLibrary /></Suspense>
+    </main>
+  );
+}

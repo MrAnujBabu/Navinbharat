@@ -12,7 +12,7 @@ on:
       version_name:
         description: 'Numeric versionName (e.g. 1.2.0). Never "main"/"v1.0".'
         required: false
-        default: '1.2.39'
+        default: '1.2.41'
       source_commit:
         description: 'Exact legacy Android source commit (40-character SHA), never web main.'
         required: true
@@ -20,7 +20,7 @@ on:
       release_tag:
         description: 'Existing release tag to attach the APK to; blank builds an artifact only.'
         required: false
-        default: 'v1.2.39'
+        default: ''
         type: string
 
 permissions:
@@ -92,7 +92,7 @@ jobs:
         run: bun run typecheck
 
       - name: My Library regression tests
-        run: bunx vitest run src/services/__tests__/personalLibrary.test.ts src/hooks/__tests__/useTimedLibraryActions.test.tsx src/lib/__tests__/pdfErrors.test.ts src/components/library/personal/FolderGrid.test.tsx --maxWorkers=2
+        run: bunx vitest run src/services/__tests__ src/hooks/__tests__/useTimedLibraryActions.test.tsx src/hooks/__tests__/useSelectedLibraryImport.test.tsx src/hooks/__tests__/useAutoScrollRevision.test.tsx src/lib/reader/__tests__ src/lib/__tests__/playerBusy.test.ts src/lib/__tests__/pdfErrors.test.ts src/components/library/reader/__tests__/NotesPanel.test.tsx src/components/library/personal/FolderGrid.test.tsx --maxWorkers=2
 
       - name: Repo guards
         run: |
@@ -319,7 +319,7 @@ jobs:
           tag_name: ${{ inputs.release_tag }}
           name: Naveen Bharat ${{ inputs.release_tag }}
           body: |
-            Android source: ${{ inputs.source_commit }} (legacy Android configuration plus tested My Library import, PDF retry, and folder dialog fixes).
+            Android source: ${{ inputs.source_commit }} (original Android configuration plus My Library import cancellation, revision ranges, persistent Notes and reader keyboard fixes).
             The existing tag is preserved; the source commit above identifies the exact APK build.
           files: android/app/build/outputs/apk/release/Naveen-Bharat.apk
           generate_release_notes: true

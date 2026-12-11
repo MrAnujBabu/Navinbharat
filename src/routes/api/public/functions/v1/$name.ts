@@ -10,6 +10,6 @@ async function handle({ request, params }: { request: Request; params: { name: s
 
 export const Route = createFileRoute("/api/public/functions/v1/$name")({
   server: {
-    handlers: { GET: handle, POST: handle, OPTIONS: handle },
+    handlers: { GET: handle, HEAD: handle, POST: handle, OPTIONS: handle },
   },
 });

@@ -11,7 +11,10 @@ import { supabaseFunctionsUrl } from "@/integrations/supabase/runtime";
 // "Failed to fetch (…functions.supabase.co)" for pdf-proxy inside the pdf.js
 // worker/iframe. Same edge function, same CORS, but a host origin that is
 // already proven to work in every environment (preview, web, native WebView).
-const functionUrl = (name: string): string => supabaseFunctionsUrl(name);
+const functionUrl = (name: string): string => {
+  const url = supabaseFunctionsUrl(name);
+  return name === "pdf-proxy" ? url.replace("/api/functions/", "/api/public/functions/") : url;
+};
 
 import { supabase } from "@/lib/db";
 import { isNcertUrl, normalizeNcertUrl } from "./ncertLinks";

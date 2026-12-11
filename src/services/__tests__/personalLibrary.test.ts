@@ -32,6 +32,51 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("personal library saves and names", () => {
+  it("cancel stops remaining selected files and keeps previously saved files", async () => {
+    const folder = await lib.createFolder("Cancel batch");
+    const controller = new AbortController();
+    const files = [pdf(), pdf(), pdf()];
+    const result = await lib.addFilesToFolder(folder.id, files, "device", (_done, _total, _name, bytes) => {
+      if (bytes?.phase === "saved") controller.abort();
+    }, controller.signal);
+    expect(result.added).toHaveLength(1);
+    expect(result.cancelled).toHaveLength(2);
+    expect(await lib.listItems(folder.id)).toHaveLength(1);
+    expect(lib.getPendingBytes()).toBe(0);
+  });
+  it("cancel during the web commit phase leaves no partially saved item", async () => {
+    const folder = await lib.createFolder("Cancel web commit");
+    const controller = new AbortController();
+    const result = await lib.addFilesToFolder(folder.id, [pdf()], "device", (_done, _total, _name, bytes) => {
+      if (bytes?.phase === "committing") controller.abort();
+    }, controller.signal);
+    expect(result.added).toHaveLength(0);
+    expect(result.cancelled).toHaveLength(1);
+    expect(await lib.listItems(folder.id)).toHaveLength(0);
+    expect(lib.getPendingBytes()).toBe(0);
+  });
+
+  it("reports web commit separately and only acknowledges bytes after atomic persistence", async () => {
+    const folder = await lib.createFolder("Web progress");
+    const progress = vi.fn();
+    const file = pdf();
+    const result = await lib.addFilesToFolder(folder.id, [file], "device", progress);
+    expect(progress).toHaveBeenCalledWith(0, 1, file.name, { writtenBytes: 0, totalBytes: file.size, phase: "committing" });
+    expect(progress).toHaveBeenCalledWith(0, 1, file.name, { writtenBytes: file.size, totalBytes: file.size, phase: "saved" });
+    const item = result.added[0];
+    if (!item) throw new Error("Import failed");
+    expect((await fileDB.get(item.id))?.blob.size).toBe(file.size);
+  });
+
+  it("reads saved bytes and metadata offline without fetching a remote document", async () => {
+    const folder = await lib.createFolder("Offline chemistry");
+    const item = await lib.addFileToFolder(folder.id, pdf());
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("Offline"); }));
+    expect((await lib.listItems(folder.id)).map((r) => r.id)).toContain(item.id);
+    expect((await fileDB.get(item.id))?.blob.size).toBe(item.size_bytes);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("saves all 51 selected files instead of dropping files after 25", async () => {
     const folder = await lib.createFolder("Unlimited batch");
     const files = Array.from({ length: 51 }, (_, i) => new File([`file ${i}`], `${i}.pdf`) as unknown as globalThis.File);
@@ -64,8 +109,8 @@ describe("personal library saves and names", () => {
   it("attempts same-name selected files and waits at least 100 ms between sequential writes", async () => {
     const folder = await lib.createFolder("Sequential imports");
     const starts: number[] = [];
-    const progress = vi.fn((done: number, total: number) => {
-      if (done < total) starts.push(performance.now());
+    const progress = vi.fn((done: number, total: number, _name: string, bytes?: unknown) => {
+      if (!bytes && done < total) starts.push(performance.now());
     });
     const result = await lib.addFilesToFolder(folder.id, [pdf(), pdf()], "device", progress);
     expect(result.added).toHaveLength(2);

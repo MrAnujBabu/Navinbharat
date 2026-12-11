@@ -5,6 +5,7 @@ import { ChevronsDown, ChevronsUp } from "lucide-react";
 import { tapHaptic, selectionHaptic } from "../../lib/native/haptics";
 import { lazyWithRetry } from "../../lib/lazyWithRetry";
 import { MAX_SPEED } from "./autoScrollLimits";
+import { parseRevisionRange } from "../../lib/reader/revisionRange";
 import { roundLabel } from "../../lib/reader/loopRounds";
 
 /* The settings sheet (FSRS deck options, sliders, forecast) is a second-tap
@@ -66,11 +67,23 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
     setLoop,
     loopRound,
     loopDir,
+    revisionRange, startRevision, clearRevisionRange,
   } = useAutoScroll({ targetRef, iframeRef, docKey });
   const looping = active && !!loop?.enabled && loopRound > 0;
   // While looping the arrow follows the live leg (down, then back up).
   const showUp = looping ? loopDir < 0 : reverse;
   const [open, setOpen] = useState(false);
+  const [revisionFromText, setRevisionFromText] = useState(() => String(revisionRange?.from ?? ""));
+  const [revisionToText, setRevisionToText] = useState(() => String(revisionRange?.to ?? ""));
+  const [revisionError, setRevisionError] = useState("");
+  const applyRevision = () => {
+    try {
+      const range = parseRevisionRange(revisionFromText, revisionToText, resolvePageCount());
+      startRevision(range);
+      setRevisionError("");
+      setOpen(false);
+    } catch (err) { setRevisionError((err as Error).message); }
+  };
 
   // ── Settings sheet a11y ────────────────────────────────────────────
   // The sheet is a hand-rolled modal (it must live in the fullscreen
@@ -167,8 +180,8 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
   /** Rebuild the revision order from the saved deck. */
   const applyShuffle = (fromRaw = shuffleFromText, toRaw = shuffleToText, override?: Partial<ShufflePrefs>) => {
     const total = resolvePageCount();
-    const from = toBound(fromRaw);
-    const to = toBound(toRaw);
+    const from = revisionRange ? Math.max(revisionRange.from, toBound(fromRaw) || revisionRange.from) : toBound(fromRaw);
+    const to = revisionRange ? Math.min(revisionRange.to, toBound(toRaw) || revisionRange.to) : toBound(toRaw);
     if (!total) {
       toast.info("Pages abhi load ho rahe hain — ek second baad Shuffle dabao.");
       return;
@@ -412,6 +425,11 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
       {open && (
         <Suspense fallback={null}>
         <AutoScrollSheet
+          revisionRange={revisionRange}
+          revisionFromText={revisionFromText} setRevisionFromText={setRevisionFromText}
+          revisionToText={revisionToText} setRevisionToText={setRevisionToText}
+          revisionError={revisionError} applyRevision={applyRevision}
+          clearRevisionRange={clearRevisionRange}
           onClose={() => setOpen(false)}
           speed={speed}
           setSpeed={setSpeed}

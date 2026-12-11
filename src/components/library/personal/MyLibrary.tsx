@@ -1,3 +1,4 @@
+import { useSelectedLibraryImport } from "../../../hooks/useSelectedLibraryImport";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpDown, Camera, Check, ChevronDown, ChevronRight, Eye, EyeOff, Folder as FolderIcon, HardDrive, Home, Link2, Plus, Search, Settings2 } from "lucide-react";
 import { usePersonalStoragePermission } from "../../../hooks/usePersonalStoragePermission";
@@ -42,6 +43,7 @@ const SORT_LABEL: Record<ItemSort, string> = {
 };
 
 export default function MyLibrary() {
+  const { runImport, importing } = useSelectedLibraryImport();
   const actions = useTimedLibraryActions();
   const { allowed, allow } = usePersonalStoragePermission();
   const rootFileRef = useRef<HTMLInputElement>(null);
@@ -184,32 +186,15 @@ export default function MyLibrary() {
     e.target.value = "";
     if (!picked.length) return;
 
-    const progressId = toast.loading(`Saving 1 of ${picked.length} files...`);
+    if (importing) return;
     try {
-      const targetFolder = path.length ? path[path.length - 1] : await getOrCreateFolder("General");
-      const { addFilesToFolder } = await import("../../../services/personalLibrary");
-      const res = await addFilesToFolder(targetFolder.id, picked, "device", (done, total, name) => {
-        toast.loading(done < total ? `Saving ${done + 1} of ${total} files...` : `Saved ${total} files`, {
-          id: progressId, description: name,
-        });
-      });
-      toast.dismiss(progressId);
-      const added = res.added.length;
-      const skipped = res.skipped.length;
-      const failed = res.failed.length;
-      if (added && !skipped && !failed) {
-        toast.success(added === 1 ? `Added "${res.added[0].title}"` : `Added ${added} files`);
-      } else if (added) {
-        toast.success(`Added ${added}${skipped ? ` · skipped ${skipped}` : ""}${failed ? ` · failed ${failed}` : ""}`);
-      } else if (failed) {
-        toast.error(res.failed[0].error || "Import failed");
-      } else if (skipped) {
-        toast.error("Device storage is full. Free up space and try again.");
-      }
+      const targetFolder = path.at(-1) ?? await getOrCreateFolder("General");
+      const res = await runImport(targetFolder.id, picked);
+      if (res.cancelled.length) { await refresh(); if (!path.length) setPath([targetFolder]); return; }
       await refresh();
       if (!path.length) setPath([targetFolder]);
     } catch (err) {
-      toast.error((err as Error)?.message || "Could not add file", { id: progressId });
+      toast.error((err as Error)?.message || "Could not add file");
     }
   };
 

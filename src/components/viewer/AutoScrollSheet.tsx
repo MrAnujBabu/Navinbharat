@@ -1,6 +1,9 @@
-import type { RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import type { RevisionRange } from "../../lib/reader/revisionRange";
 import type { ShufflePrefs } from "../../lib/reader/shufflePrefs";
-import { ArrowUpToLine, Timer, Repeat, FileText, Shuffle, RotateCcw } from "lucide-react";
+import { ArrowUpToLine, Timer, Repeat, FileText, Shuffle, RotateCcw, Play, X } from "lucide-react";
 import { Chip, ChipGrid } from "./ChipGrid";
 import {
   parsePageList,
@@ -39,6 +42,12 @@ const PARITIES: { value: DwellParity; label: string }[] = [
 export const fmtSpeed = (n: number) => String(Math.round(n * 100) / 100);
 
 interface Props {
+  revisionRange: RevisionRange | null;
+  revisionFromText: string; setRevisionFromText: (value: string) => void;
+  revisionToText: string; setRevisionToText: (value: string) => void;
+  revisionError: string;
+  applyRevision: () => void;
+  clearRevisionRange: () => void;
   onClose: () => void;
   speed: number;
   setSpeed: (n: number) => void;
@@ -86,6 +95,7 @@ interface Props {
  * are wired by the parent.
  */
 export default function AutoScrollSheet({
+  revisionRange, revisionFromText, setRevisionFromText, revisionToText, setRevisionToText, revisionError, applyRevision, clearRevisionRange,
   onClose,
   speed,
   setSpeed,
@@ -115,6 +125,28 @@ export default function AutoScrollSheet({
   sheetRef,
 
 }: Props): JSX.Element {
+  const backdropRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const backdrop = backdropRef.current;
+    if (!viewport || !backdrop) return;
+    let frame = 0;
+    const sync = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        backdrop.style.height = `${Math.round(viewport.height)}px`;
+        backdrop.style.top = `${Math.round(viewport.offsetTop)}px`;
+      });
+    };
+    sync();
+    viewport.addEventListener("resize", sync);
+    viewport.addEventListener("scroll", sync);
+    return () => {
+      cancelAnimationFrame(frame);
+      viewport.removeEventListener("resize", sync);
+      viewport.removeEventListener("scroll", sync);
+    };
+  }, []);
   const routeStops = dwell?.route ?? [];
   const routeLike =
     dwell.enabled && (dwell.parity === "route" || dwell.parity === "shuffle") && routeStops.length > 0;
@@ -134,7 +166,8 @@ export default function AutoScrollSheet({
 
   return (
     <div
-      className="fixed inset-0 z-[69] flex items-end justify-center bg-overlay/40 sm:items-center [@media(max-height:520px)]:items-stretch [@media(max-height:520px)]:justify-end"
+      ref={backdropRef}
+      className="nb-autoscroll-backdrop fixed inset-x-0 top-0 h-dvh z-[69] flex items-end justify-center bg-overlay/40 sm:items-center [@media(max-height:520px)]:items-stretch [@media(max-height:520px)]:justify-end"
       onClick={onClose}
     >
       <div
@@ -145,7 +178,7 @@ export default function AutoScrollSheet({
         data-testid="autoscroll-sheet"
         tabIndex={-1}
         onKeyDown={onSheetKeyDown}
-        className="flex w-full max-w-sm flex-col overflow-hidden rounded-t-2xl bg-card shadow-xl outline-hidden sm:rounded-2xl max-h-[85dvh] [@media(max-height:520px)]:h-full [@media(max-height:520px)]:max-h-none [@media(max-height:520px)]:max-w-xs [@media(max-height:520px)]:rounded-none [@media(max-height:520px)]:rounded-l-2xl"
+        className="nb-autoscroll-panel flex w-full max-w-sm flex-col overflow-hidden rounded-t-2xl bg-card shadow-xl outline-hidden sm:rounded-2xl max-h-[85dvh] [@media(max-height:520px)]:h-full [@media(max-height:520px)]:max-h-none [@media(max-height:520px)]:max-w-xs [@media(max-height:520px)]:rounded-none [@media(max-height:520px)]:rounded-l-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="shrink-0 px-5 pt-2">
@@ -156,7 +189,7 @@ export default function AutoScrollSheet({
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 [-webkit-overflow-scrolling:touch]">
+        <div className="min-h-0 flex-1 [overflow-anchor:none] overflow-y-auto overscroll-contain px-5 [-webkit-overflow-scrolling:touch]">
           <input
             type="range"
             min={0.02}
@@ -174,6 +207,20 @@ export default function AutoScrollSheet({
               </Chip>
             ))}
           </ChipGrid>
+
+          <section className="mt-5 border-t border-border pt-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h4 className="text-xs font-semibold uppercase">Revision pages</h4>
+              {revisionRange && <Button variant="ghost" size="icon" className="h-8 w-8" onClick={clearRevisionRange} aria-label="Use whole document" title="Use whole document"><X className="h-4 w-4" /></Button>}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-xs">From page<Input aria-label="Revision from page" inputMode="numeric" autoComplete="off" value={revisionFromText} onChange={(event) => setRevisionFromText(event.target.value)} className="mt-1 text-base" /></label>
+              <label className="text-xs">To page<Input aria-label="Revision to page" inputMode="numeric" autoComplete="off" value={revisionToText} onChange={(event) => setRevisionToText(event.target.value)} className="mt-1 text-base" /></label>
+            </div>
+            {revisionRange && <p className="mt-2 text-xs text-muted-foreground">Pages {revisionRange.from}–{revisionRange.to}</p>}
+            {revisionError && <p role="alert" className="mt-2 text-xs text-destructive">{revisionError}</p>}
+            <Button className="mt-3 w-full" size="sm" onClick={applyRevision}><Play className="mr-2 h-4 w-4" />Start revision</Button>
+          </section>
 
           <div className="mt-5 border-t border-border pt-4">
             <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">

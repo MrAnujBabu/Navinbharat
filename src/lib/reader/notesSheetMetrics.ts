@@ -45,7 +45,7 @@ export function notesSheetMetrics(viewportHeight: number, keyboardInset: number)
   const desired = inset > 0 ? available : Math.round(vh * RESTING_RATIO);
 
   // Clamp to the floor, but never taller than the viewport itself.
-  const height = Math.min(Math.max(desired, MIN_SHEET_HEIGHT), vh);
+  const height = Math.min(Math.max(desired, Math.min(MIN_SHEET_HEIGHT, Math.max(0, available))), Math.max(0, available));
 
   return { bottom: cappedInset, height };
 }
