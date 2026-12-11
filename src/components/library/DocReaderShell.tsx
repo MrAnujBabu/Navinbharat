@@ -37,6 +37,8 @@ import useOverlayBackClose from "../../hooks/useOverlayBackClose";
 import { lazyWithRetry } from "../../lib/lazyWithRetry";
 import { notesSheetMetrics } from "../../lib/reader/notesSheetMetrics";
 
+import { isReaderTextEditing, shouldReassertReaderChrome } from "../../lib/reader/keyboardViewport";
+
 import { Toaster as ReaderToaster } from "../ui/sonner";
 
 
@@ -229,6 +231,7 @@ export default function DocReaderShell({
     // resize fires per frame during the rotation animation).
     let t: number | null = null;
     const reapply = () => {
+      if (isReaderTextEditing()) return;
       if (t) window.clearTimeout(t);
       // Re-assert synchronously first — the debounced pass alone left the
       // system bar (and its light band) visible for the whole rotation
@@ -237,6 +240,7 @@ export default function DocReaderShell({
       enterImmersive();
       publishNativeBarVars();
       t = window.setTimeout(() => {
+        if (isReaderTextEditing()) return;
         void hideStatusBar();
         enterImmersive();
         publishNativeBarVars();
@@ -246,11 +250,11 @@ export default function DocReaderShell({
     let lastWidth = window.innerWidth;
     const onViewportResize = () => {
       const width = window.innerWidth;
-      const widthChanged = width !== lastWidth;
+      const widthChanged = shouldReassertReaderChrome(lastWidth, width);
       lastWidth = width;
       // Keyboard opening is a height-only resize. Re-entering immersive mode
       // for it flashes the system bars and needlessly re-rasterises the PDF.
-      if (notesOpenRef.current && !widthChanged) return;
+      if (!widthChanged || isReaderTextEditing()) return;
       reapply();
     };
     window.addEventListener("orientationchange", reapply);
@@ -330,6 +334,7 @@ export default function DocReaderShell({
       keeps every command reachable without bringing back the title strip or
       reserving a status-bar gutter; no platform detection can reintroduce it. */
   const fullPage = libraryLocalMode || isFullscreen;
+  const notesAsSheet = isMobile || fullPage || landscapeActive;
 
 
   useEffect(() => {
@@ -358,6 +363,7 @@ export default function DocReaderShell({
     };
     zeroBarVars();
     const applyFullPageChrome = () => {
+      if (isReaderTextEditing()) return;
       enterImmersive();
       // enterImmersive() re-publishes the real bar heights — zero them again
       // synchronously so no frame can paint with a stale inset.
@@ -366,6 +372,7 @@ export default function DocReaderShell({
     applyFullPageChrome();
     let t: number | null = null;
     const reapply = () => {
+      if (isReaderTextEditing()) return;
       if (t) window.clearTimeout(t);
       applyFullPageChrome();
       t = window.setTimeout(applyFullPageChrome, 120);
@@ -374,9 +381,9 @@ export default function DocReaderShell({
     let lastWidth = window.innerWidth;
     const onViewportResize = () => {
       const width = window.innerWidth;
-      const widthChanged = width !== lastWidth;
+      const widthChanged = shouldReassertReaderChrome(lastWidth, width);
       lastWidth = width;
-      if (notesOpenRef.current && !widthChanged) return;
+      if (!widthChanged || isReaderTextEditing()) return;
       reapply();
     };
     window.addEventListener("orientationchange", reapply);
@@ -967,9 +974,8 @@ export default function DocReaderShell({
           iframeRef={iframeElRef}
           docKey={itemId || url}
           bottomOffset={hideDownload ? 96 : 84}
-          // Landscape is the reading posture: the floating page chip sat over
-          // the page text on the short edge, so hide it entirely there.
-          showPageChip={!landscapeActive}
+          // Keep the same page count and navigation in both reading postures.
+          showPageChip
           // Full-page is distraction-free, not control-free: autoscroll must
           // remain reachable in both portrait and landscape.
           visible={libraryLocalMode && fullPage ? headerVisible || autoActive : fullPage || headerVisible || autoActive}
@@ -1080,16 +1086,17 @@ export default function DocReaderShell({
       </div>
 
       {/* Notes — right panel on desktop, bottom sheet on mobile */}
-      {itemId && notesOpen && !isMobile && (
+      {itemId && notesOpen && !notesAsSheet && (
         <aside className="relative z-50 flex w-[320px] shrink-0 flex-col border-l">
           <NotesPanel itemId={itemId} title={title} onOpenLink={onOpenLink} keyboardInset={keyboardInset} />
         </aside>
       )}
-      {itemId && isMobile && (
+      {itemId && notesAsSheet && (
         <Sheet open={notesOpen} onOpenChange={setNotesOpen}>
           <SheetContent
             side="bottom"
             container={portalHost}
+            onOpenAutoFocus={(event) => event.preventDefault()}
             // The reader shell is `z-[60]`; when the sheet portals to <body>
             // (the normal, non-fullscreen case) the default `z-50` puts it
             // *behind* the reader — the note surface simply never appeared.
@@ -1100,8 +1107,8 @@ export default function DocReaderShell({
               // so a transient over-large inset can never collapse the writing
               // surface. See `notesSheetMetrics` for the guarantees.
               bottom: sheetMetrics.bottom,
-              height: sheetMetrics.height,
-              maxHeight: sheetMetrics.height,
+              height: landscapeActive ? Math.max(120, viewportHeight - sheetMetrics.bottom - 12) : sheetMetrics.height,
+              maxHeight: landscapeActive ? Math.max(120, viewportHeight - sheetMetrics.bottom - 12) : sheetMetrics.height,
               // Notch / rounded corners in landscape, home indicator in
               // portrait — only pad the bottom when the keyboard is not
               // already covering that area.
@@ -1110,7 +1117,7 @@ export default function DocReaderShell({
               paddingBottom: keyboardInset > 0 ? 0 : "env(safe-area-inset-bottom, 0px)",
             }}
 
-            className="flex flex-col rounded-t-2xl p-0 [&>button:last-child]:hidden"
+            className="nb-notes-sheet flex flex-col rounded-t-2xl p-0 data-[state=open]:animate-none data-[state=closed]:animate-none [will-change:auto] [&>button:last-child]:hidden"
           >
             <SheetTitle className="sr-only">Notes</SheetTitle>
 
@@ -1119,13 +1126,13 @@ export default function DocReaderShell({
               type="button"
               onClick={() => setNotesOpen(false)}
               aria-label="Close notes"
-              className="nb-tap-exempt absolute -top-[52px] left-1/2 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full border bg-background text-foreground shadow-lg active:scale-95 transition-transform"
+              className={`nb-tap-exempt absolute z-10 flex h-10 w-10 items-center justify-center rounded-full border bg-background text-foreground shadow-lg active:scale-95 transition-transform ${landscapeActive ? "right-2 top-1" : "-top-[52px] left-1/2 -translate-x-1/2"}`}
             >
               <X className="h-5 w-5" />
             </button>
 
             {/* Grab handle */}
-            <div className="flex shrink-0 justify-center pb-1 pt-2">
+            <div className={`flex shrink-0 justify-center pb-1 pt-2 ${landscapeActive ? "h-12" : ""}`}>
               <span className="h-1 w-9 rounded-full bg-muted-foreground/30" />
             </div>
 

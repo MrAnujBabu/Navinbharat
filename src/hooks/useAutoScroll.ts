@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { measureRevisionPages, revisionScrollBounds, revisionDwell, type RevisionRange } from "../lib/reader/revisionRange";
 import { safeGet, safeSet } from "../lib/storage";
 import {
   DEFAULT_DWELL,
@@ -80,6 +81,19 @@ export interface AutoScrollOptions {
  */
 export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOptions) {
   const [active, setActive] = useState(false);
+  const [revisionRange, setRevisionRangeState] = useState<RevisionRange | null>(() => {
+    try {
+      const saved = docKey ? JSON.parse(safeGet(`nb_revision_range:${docKey}`) || "null") : null;
+      return saved && Number.isInteger(saved.from) && Number.isInteger(saved.to) && saved.from > 0 && saved.to >= saved.from ? saved : null;
+    } catch { return null; }
+  });
+  const revisionRangeRef = useRef(revisionRange);
+  const saveRevisionRange = useCallback((range: RevisionRange | null) => {
+    revisionRangeRef.current = range;
+    setRevisionRangeState(range);
+    if (docKey) safeSet(`nb_revision_range:${docKey}`, JSON.stringify(range));
+    postToBridge(iframeRef?.current, { type: ToBridge.revisionRange, range });
+  }, [docKey, iframeRef]);
   const [speed, _setSpeed] = useState<number>(() => {
     const perDoc = docKey ? safeGet(perDocSpeedKey(docKey)) : "";
     const s = parseFloat(perDoc || safeGet(SPEED_KEY) || "");
@@ -178,7 +192,7 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
   const pushDwellToIframe = useCallback((cfg: DwellSettings) => {
     // Repeats are counted by the parent (Loop rounds), so the bridge always
     // reports the end of each route pass instead of wrapping on its own.
-    postToBridge(iframeRef?.current, { type: ToBridge.dwell, dwell: { ...cfg, loopRoute: false } });
+    postToBridge(iframeRef?.current, { type: ToBridge.dwell, dwell: { ...revisionDwell(cfg, revisionRangeRef.current), loopRoute: false } });
   }, [iframeRef]);
 
   /**
@@ -389,8 +403,9 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
     if (el && el.scrollHeight - el.clientHeight > 2) {
       const prev = el.style.scrollBehavior;
       el.style.scrollBehavior = "auto";
-      el.scrollTop = 0;
-      posRef.current = 0;
+      const bounds = revisionScrollBounds(revisionRangeRef.current, measureRevisionPages(el), el.clientHeight, el.scrollHeight - el.clientHeight);
+      el.scrollTop = bounds?.min ?? 0;
+      posRef.current = el.scrollTop;
       if (smoothElRef.current) smoothElRef.current.style.transform = "translate3d(0, 0, 0)";
       // Restore only when the engine isn't currently owning the property.
       if (!activeRef.current) el.style.scrollBehavior = prev;
@@ -522,15 +537,7 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
       let targetsCache: ReturnType<typeof dwellTargets> = [];
       let targetsKey = "";
       const measurePages = () => {
-        const rootTop = el.getBoundingClientRect().top - el.scrollTop;
-        pageTops = Array.from(el.querySelectorAll<HTMLElement>(".react-pdf__Page"))
-          .map((node, i) => {
-            const num = Number(node.dataset.pageNumber) || i + 1;
-            const rect = node.getBoundingClientRect();
-            return { page: num, top: rect.top - rootTop, height: rect.height };
-          })
-
-          .sort((a, b) => a.top - b.top);
+        pageTops = measureRevisionPages(el);
         targetsKey = "";
       };
       const currentTargets = (cfg: DwellSettings) => {
@@ -562,8 +569,15 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
           closeShuffleVisit();
         }
 
-        const max = el.scrollHeight - el.clientHeight;
-        if (max > 2) {
+        const documentMax = el.scrollHeight - el.clientHeight;
+        if (revisionRangeRef.current && (ts - pageTopsAt > 500 || !pageTops.length)) {
+          pageTopsAt = ts;
+          measurePages();
+        }
+        const bounds = revisionScrollBounds(revisionRangeRef.current, pageTops, el.clientHeight, documentMax);
+        if (!bounds) { rafRef.current = requestAnimationFrame(step); return; }
+        const { min, max } = bounds;
+        if (documentMax > 2) {
           // The user (or a programmatic jump) moved the scroller out from
           // under us — re-seed instead of fighting them.
           if (Math.abs(el.scrollTop - posRef.current) > 2) posRef.current = el.scrollTop;
@@ -592,7 +606,7 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
               return;
             }
           }
-          const cfg = dwellRef.current;
+          const cfg = revisionDwell(dwellRef.current, revisionRangeRef.current);
           const routeMode = isRouteMode(cfg);
 
           // Route mode owns the direction: each leg heads toward the next
@@ -613,7 +627,7 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
                 ? pageStops(hit.top, hit.height, el.clientHeight)
                 : [hit.top];
               const idx = Math.min(routeStopRef.current, routeStops.length - 1);
-              routeTarget = routeStops[idx];
+              routeTarget = Math.max(min, Math.min(max, routeStops[idx] ?? hit.top));
               const delta = routeTarget - posRef.current;
               if (Math.abs(delta) > 0.5) dirRef.current = delta > 0 ? 1 : -1;
             }
@@ -623,7 +637,7 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
           // ~6px/sec instead of stalling on integer snapping.
           const prevPos = posRef.current;
           posRef.current = Math.max(
-            0,
+            min,
             Math.min(max, posRef.current + speedRef.current * dt * dirRef.current)
           );
           const whole = Math.floor(posRef.current);
@@ -711,7 +725,7 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
             const frac = posRef.current - whole;
             smoothElRef.current.style.transform = `translate3d(0, ${-frac}px, 0)`;
           }
-          const atEdge = dirRef.current < 0 ? posRef.current <= 1 : posRef.current >= max - 1;
+          const atEdge = dirRef.current < 0 ? posRef.current <= min + 1 : posRef.current >= max - 1;
           if (atEdge) {
             // Reached the end of what's rendered so far. Lazy readers (pdf.js,
             // markdown, infinite lists) grow later — idle instead of killing the
@@ -750,8 +764,8 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
         // Only our own reader frame may drive the engine — otherwise any
         // embedded/opener window could stop autoscroll or fake a direction.
         if (!isTrustedBridgeMessage(e, ifr)) return;
-        const d = e.data as { type?: string; dir?: unknown; atEnd?: unknown; page?: unknown };
-        const cfgNow = dwellRef.current;
+        const d = e.data as { type?: string; dir?: unknown; atEnd?: unknown; atStart?: unknown; page?: unknown };
+        const cfgNow = revisionDwell(dwellRef.current, revisionRangeRef.current);
         const routeNow =
           cfgNow.enabled &&
           (cfgNow.parity === "route" || cfgNow.parity === "shuffle") &&
@@ -787,7 +801,7 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
         } else if (d.type === FromBridge.state && !routeNow) {
           if (loopRef.current.enabled) {
             const top = Number((d as { scrollTop?: unknown }).scrollTop);
-            const atEdge = dirRef.current < 0 ? Number.isFinite(top) && top <= 1 : !!d.atEnd;
+            const atEdge = dirRef.current < 0 ? (d.atStart ?? (Number.isFinite(top) && top <= 1)) : !!d.atEnd;
             if (!atEdge) {
               iframeEdgeSinceRef.current = 0;
             } else if (!iframeEdgeSinceRef.current) {
@@ -796,7 +810,7 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
               iframeEdgeSinceRef.current = 0;
               turnAtEdge();
             }
-          } else if (d.atEnd) {
+          } else if (dirRef.current < 0 ? d.atStart : d.atEnd) {
             deactivate();
           }
         }
@@ -809,6 +823,7 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
       window.addEventListener("message", handler);
 
       postToBridge(ifr, { type: ToBridge.ping });
+      postToBridge(ifr, { type: ToBridge.revisionRange, range: revisionRangeRef.current });
       // The ping resets bridge-side dwell state — re-send the current config.
       pushDwellToIframe(dwellRef.current);
 
@@ -855,6 +870,30 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
     }
     if (docKey) safeSet(perDocActiveKey(docKey), next ? "1" : "0");
   }, [start, stop, docKey, beginLoop]);
+
+  const startRevision = useCallback((range: RevisionRange) => {
+    const root = targetRef?.current;
+    if (root) {
+      const bounds = revisionScrollBounds(range, measureRevisionPages(root), root.clientHeight, root.scrollHeight - root.clientHeight);
+      if (!bounds) throw new Error("Pages are still loading. Try again in a moment.");
+      saveRevisionRange(range);
+      const previous = root.style.scrollBehavior;
+      root.style.scrollBehavior = "auto";
+      root.scrollTop = reverseRef.current ? bounds.max : bounds.min;
+      posRef.current = root.scrollTop;
+      root.dispatchEvent(new Event("scroll"));
+      if (!activeRef.current) root.style.scrollBehavior = previous;
+    } else if (iframeRef?.current) {
+      saveRevisionRange(range);
+      postToBridge(iframeRef.current, { type: ToBridge.revisionRange, range, jump: true, reverse: reverseRef.current });
+    } else throw new Error("Reader is still loading. Try again in a moment.");
+    if (!activeRef.current) toggle();
+    else { beginLoop(); start(); }
+  }, [targetRef, iframeRef, saveRevisionRange, toggle, beginLoop, start]);
+  const clearRevisionRange = useCallback(() => {
+    saveRevisionRange(null);
+    pushDwellToIframe(dwellRef.current);
+  }, [saveRevisionRange, pushDwellToIframe]);
 
   // Speed is read live from speedRef inside the loop, so no restart is needed.
   // Only restart when the engine is genuinely idle-but-active (e.g. after a
@@ -988,5 +1027,8 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
     setLoop,
     loopRound,
     loopDir,
+    revisionRange,
+    startRevision,
+    clearRevisionRange,
   };
 }

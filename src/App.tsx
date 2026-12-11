@@ -28,6 +28,8 @@ import ScrollToTop from "./components/ScrollToTop";
 import ForceUpdateGate from "./components/ForceUpdateGate";
 import SplashHider from "./components/SplashHider";
 import OfflineBanner from "./components/common/OfflineBanner";
+import { DeviceLibraryRoute } from "./components/routing/guards";
+import { useOnlineStatus } from "./hooks/useOnlineStatus";
 
 import RouteTransitions from "./components/RouteTransitions";
 import GlobalBottomNav from "./components/Layout/GlobalBottomNav";
@@ -308,6 +310,8 @@ PageLoader.displayName = "PageLoader";
 const PublicRoute = forwardRef<unknown, { element: React.ReactElement }>(({ element }, _ref) => {
   const { isAuthenticated, isLoading } = useAuth();
   const location = useLocation();
+  const online = useOnlineStatus();
+  if (!online && location.pathname === "/") return <Navigate to="/downloads" replace />;
   // Capacitor injects its bridge before React mounts. Hold only native home,
   // avoiding a landing paint before the restored session redirects to dashboard.
   if (shouldWaitForNativeHome(location.pathname, isLoading, isNativeShellAtBoot())) return <PageLoader />;
@@ -482,8 +486,8 @@ const App = () => (
                     <Route path="/community" element={<ProtectedRoute element={<Community />} />} />
                     <Route path="/materials" element={<ProtectedRoute element={<Materials />} />} />
                     <Route path="/syllabus" element={<ProtectedRoute element={<Syllabus />} />} />
-                    <Route path="/downloads" element={<ProtectedRoute element={<Downloads />} />} />
-                    <Route path="/library" element={<ProtectedRoute element={<Library />} />} />
+                    <Route path="/downloads" element={<DeviceLibraryRoute element={<Downloads />} />} />
+                    <Route path="/library" element={<DeviceLibraryRoute element={<Library />} />} />
                     <Route path="/doubts" element={<ProtectedRoute element={<Doubts />} />} />
                     <Route path="/debug/back-button" element={<BackButtonDebug />} />
                     

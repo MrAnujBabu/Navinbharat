@@ -1,3 +1,5 @@
+import { isReaderTextEditing, shouldReassertReaderChrome } from "./reader/keyboardViewport";
+
 /**
  * Toggle Android immersive mode (hide status bar + nav bar) while a video
  * is in fullscreen. Safe no-op on web / iOS — the bridge is only injected
@@ -94,15 +96,21 @@ export const installImmersiveRotationGuard = () => {
   rotationGuardInstalled = true;
   let settle: number | null = null;
   const reassert = () => {
-    if (!isImmersiveOwned()) return;
+    if (!isImmersiveOwned() || isReaderTextEditing()) return;
     enterImmersive();
     if (settle) window.clearTimeout(settle);
     settle = window.setTimeout(() => {
-      if (isImmersiveOwned()) enterImmersive();
+      if (isImmersiveOwned() && !isReaderTextEditing()) enterImmersive();
     }, 250);
   };
   window.addEventListener("orientationchange", reassert);
-  window.addEventListener("resize", reassert);
+  let lastWidth = window.innerWidth;
+  window.addEventListener("resize", () => {
+    const width = window.innerWidth;
+    const changed = shouldReassertReaderChrome(lastWidth, width);
+    lastWidth = width;
+    if (changed) reassert();
+  });
   window.addEventListener("focus", reassert);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") reassert();

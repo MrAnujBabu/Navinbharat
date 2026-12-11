@@ -58,7 +58,8 @@ function openDB(): Promise<IDBDatabase> {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = (e) => {
       const db = (e.target as IDBOpenDBRequest).result;
-      const upgradeTx = (e.target as IDBOpenDBRequest).transaction!;
+      const upgradeTx = (e.target as IDBOpenDBRequest).transaction;
+      if (!upgradeTx) return;
 
       // Folders store
       if (!db.objectStoreNames.contains(FOLDERS)) {
@@ -195,14 +196,18 @@ function updateItem(id: string, change: (item: PersonalItem) => PersonalItem, bl
 }
 
 /** Publish bytes and their index together; no visible half-saved file. */
-function commitFile(item: PersonalItem, blob: Blob): Promise<void> {
+function commitFile(item: PersonalItem, blob: Blob, signal?: AbortSignal): Promise<void> {
   return openDB().then((db) => new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const t = db.transaction([ITEMS, FILES], "readwrite");
+    const abort = () => { try { t.abort(); } catch { /* already settled */ } };
+    const cleanup = () => signal?.removeEventListener("abort", abort);
+    signal?.addEventListener("abort", abort, { once: true });
     t.objectStore(ITEMS).put(item);
     t.objectStore(FILES).put({ id: item.id, blob });
-    t.oncomplete = () => resolve();
-    t.onerror = () => reject(t.error);
-    t.onabort = () => reject(t.error || new Error("Could not save this file."));
+    t.oncomplete = () => { cleanup(); resolve(); };
+    t.onerror = () => { cleanup(); reject(t.error); };
+    t.onabort = () => { cleanup(); reject(signal?.aborted ? signal.reason : t.error || new Error("Could not save this file.")); };
   }));
 }
 

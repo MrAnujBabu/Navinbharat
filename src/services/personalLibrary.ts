@@ -20,6 +20,8 @@ import { downloadFileDB } from "../lib/indexedDB";
 import { cleanNotionUrl, isNotion } from "../lib/pdfViewerUrl";
 import { reportError } from "../lib/sentry";
 
+import { libraryWriteChunkBytes, type ImportByteProgress } from "../lib/reader/libraryImportProgress";
+
 const ROOT = "personal_library";
 const webDownloadId = (url: string) => url.match(/^web-indexeddb:(\d+)$/i)?.[1] ?? null;
 const personalLibraryId = (url: string) => url.match(/^nb-personal-library:([^?#]+)$/i)?.[1] ?? null;
@@ -121,7 +123,7 @@ async function clearRuntimeCaches(): Promise<void> {
   if (typeof caches === "undefined") return;
   try {
     const keys = await caches.keys();
-    await Promise.all(keys.map((key) => caches.delete(key).catch(() => false)));
+    await Promise.all(keys.filter((key) => !key.startsWith("naveen-bharat-") && !key.startsWith("workbox-") && key !== "nb-hashed-assets").map((key) => caches.delete(key).catch(() => false)));
   } catch { /* cache cleanup is best-effort */ }
 }
 
@@ -187,19 +189,6 @@ const WEB_LOCAL_PATH_SCHEME = "web-indexeddb://";
 export const webLocalPath = (id: string) => `${WEB_LOCAL_PATH_SCHEME}${id}`;
 export const isWebLocalPath = (p: string) => p.startsWith(WEB_LOCAL_PATH_SCHEME);
 
-/** Adaptive chunk size — bigger on capable devices to slash bridge round
- *  trips. A 100 MB import goes from ~400 chunks (256 KB) to ~100 chunks
- *  (1 MB) on a modern device, cutting native-JS hop overhead by 4×.
- *    ≤2 GB RAM  → 128 KB (low-end safety)
- *    ≤4 GB RAM  → 512 KB
- *    >4 GB RAM  → 1 MB */
-function pickChunkSize(): number {
-  const dm = (navigator as { deviceMemory?: number }).deviceMemory;
-  if (typeof dm === "number" && dm > 0 && dm <= 2) return 128 * 1024;
-  if (typeof dm === "number" && dm > 0 && dm <= 4) return 512 * 1024;
-  return 1024 * 1024;
-}
-
 /** Stream a Blob to disk in adaptive chunks WITHOUT ever holding the full file
  *  in JS memory. Returns the relative path inside Filesystem.Directory.Data,
  *  or a `web-indexeddb://` sentinel on web (the real bytes live in IndexedDB).
@@ -208,7 +197,9 @@ async function streamBlobToFolder(
   folder_id: string,
   blob: Blob,
   ext: string,
-  webId?: string
+  webId?: string,
+  onProgress?: (progress: ImportByteProgress) => void,
+  signal?: AbortSignal,
 ): Promise<string> {
   const fs = await getFS();
   if (!fs) {
@@ -218,7 +209,7 @@ async function streamBlobToFolder(
   }
   await ensureFolderDir(folder_id);
   const path = `${ROOT}/${folder_id}/${uuid()}.${ext}`;
-  const CHUNK = pickChunkSize();
+  const CHUNK = libraryWriteChunkBytes(blob.size, (navigator as { deviceMemory?: number }).deviceMemory);
   // PERF: yield every N chunks instead of every chunk. rAF costs ~16ms per
   // call; yielding 400× on a 100 MB file added 6+ seconds of pure waiting.
   // Every 8 chunks keeps input/paint responsive (≤128ms gap) while cutting
@@ -227,7 +218,9 @@ async function streamBlobToFolder(
   const YIELD_EVERY = 8;
   let chunkIdx = 0;
   let first = true;
+  try {
   for (let off = 0; off < blob.size; off += CHUNK) {
+    signal?.throwIfAborted();
     const slice = blob.slice(off, Math.min(off + CHUNK, blob.size));
     const b64 = await chunkToBase64(slice);
     if (first) {
@@ -254,19 +247,24 @@ async function streamBlobToFolder(
       }
       first = false;
     } else {
-      await bridgeWithRetry(
-        () => fs.Filesystem.appendFile({ path, directory: fs.Directory.Data, data: b64 }),
-        "Filesystem.appendFile",
+      await withTimeout(
+        fs.Filesystem.appendFile({ path, directory: fs.Directory.Data, data: b64 }),
+        BRIDGE_CHUNK_TIMEOUT_MS, "Filesystem.appendFile",
       );
     }
+    onProgress?.({ writtenBytes: Math.min(off + CHUNK, blob.size), totalBytes: blob.size, phase: "writing" });
     chunkIdx++;
     // Player priority: ALWAYS pause writes if a lesson player is mid-playback.
-    await waitForPlayerIdle();
+    await waitForPlayerIdle(30_000, signal);
     // UI breath: only every Nth chunk — keeps the import 5-8× faster while
     // input still feels responsive on low-end devices.
     if (chunkIdx % YIELD_EVERY === 0) {
       await yieldToUi();
     }
+  }
+  } catch (err) {
+    await fs.Filesystem.deleteFile({ path, directory: fs.Directory.Data }).catch(() => {});
+    throw err;
   }
   return path;
 }
@@ -290,7 +288,6 @@ async function pumpWrite() {
   writing = true;
   try {
     while (writeQueue.length) {
-      await waitForPlayerIdle();
       const job = writeQueue.shift();
       if (!job) break;
       try {
@@ -718,7 +715,7 @@ export async function addFileToFolder(
   folder_id: string,
   file: File,
   source: "device" | "lesson" = "device",
-  options: { title?: string; signal?: AbortSignal } = {},
+  options: { title?: string; signal?: AbortSignal; onProgress?: (progress: ImportByteProgress) => void } = {},
 ): Promise<PersonalItem> {
   // Reserve space immediately so a parallel canAdd() sees this byte budget
   // as already-spoken-for. Released in the finally block below regardless
@@ -726,6 +723,7 @@ export async function addFileToFolder(
   reserve(file.size);
   return enqueueWrite(async () => {
     try {
+      await waitForPlayerIdle(30_000, options.signal);
       options.signal?.throwIfAborted();
       // Re-check device space inside the queue with the pending-aware helper.
       const quota = await canAddAware(0); // size already reserved
@@ -741,7 +739,7 @@ export async function addFileToFolder(
       // Pre-generate the id so we can embed it in the web sentinel path.
       const newId = uuid();
       // Stream — never load the full file into memory.
-      const path = await streamBlobToFolder(folder_id, file, ext, newId);
+      const path = await streamBlobToFolder(folder_id, file, ext, newId, options.onProgress, options.signal);
       const rec: PersonalItem = {
         id: newId,
         folder_id,
@@ -759,17 +757,18 @@ export async function addFileToFolder(
       // Guarded — if IndexedDB quota is exceeded we roll back the index entry
       // instead of letting an uncaught QuotaExceededError crash the app.
       const fs = await getFS();
+      options.onProgress?.({ writtenBytes: fs ? file.size : 0, totalBytes: file.size, phase: "committing" });
       if (!fs) {
         try {
           await ensureBrowserStorageHeadroom(file.size);
           options.signal?.throwIfAborted();
-          await itemDB.commitFile(rec, file);
+          await itemDB.commitFile(rec, file, options.signal);
         } catch (err) {
           if (isQuotaError(err)) {
             await clearRuntimeCaches();
             try {
               options.signal?.throwIfAborted();
-              await itemDB.commitFile(rec, file);
+              await itemDB.commitFile(rec, file, options.signal);
             } catch {
               try { await itemDB.delete(rec.id); } catch { /* ignore */ }
               throw new Error("Browser storage is full. Delete some files/cache and try again.");
@@ -786,6 +785,7 @@ export async function addFileToFolder(
           throw err;
         }
       }
+      options.onProgress?.({ writtenBytes: file.size, totalBytes: file.size, phase: "saved" });
       emitLibraryRefresh();
       return rec;
     } finally {
@@ -803,27 +803,40 @@ export type BatchImportResult = {
   added: PersonalItem[];
   skipped: { name: string; reason: "duplicate" | "too-large" | "quota" }[];
   failed: { name: string; error: string }[];
+  cancelled: string[];
 };
 
 export async function addFilesToFolder(
   folder_id: string,
   files: File[] | FileList,
   source: "device" | "lesson" = "device",
-  onProgress?: (done: number, total: number, currentName: string) => void
+  onProgress?: (done: number, total: number, currentName: string, bytes?: ImportByteProgress) => void,
+  signal?: AbortSignal,
 ): Promise<BatchImportResult> {
   const list: Array<File | undefined> = Array.from(files);
-  const result: BatchImportResult = { added: [], skipped: [], failed: [] };
+  const result: BatchImportResult = { added: [], skipped: [], failed: [], cancelled: [] };
   if (list.length === 0) return result;
 
   for (let index = 0; index < list.length; index++) {
     let file = list[index];
     if (!file) continue;
     const name = file.name;
+    if (signal?.aborted) {
+      result.cancelled.push(...list.slice(index).flatMap((f) => f ? [f.name] : []));
+      break;
+    }
     onProgress?.(index, list.length, name);
     try {
-      const rec = await addFileToFolder(folder_id, file, source);
+      const rec = await addFileToFolder(folder_id, file, source, {
+        ...(signal ? { signal } : {}),
+        onProgress: (bytes) => onProgress?.(index, list.length, name, bytes),
+      });
       result.added.push(rec);
     } catch (err) {
+      if (signal?.aborted || (err as Error)?.name === "AbortError") {
+        result.cancelled.push(...list.slice(index).flatMap((f) => f ? [f.name] : []));
+        break;
+      }
       const msg = (err as Error)?.message || String(err);
       if (isQuotaError(err) || /out of storage|Library is full/i.test(msg)) {
         result.skipped.push({ name: file.name, reason: "quota" });

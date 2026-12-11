@@ -8,8 +8,9 @@ import { Skeleton } from "../components/ui/skeleton";
 import PdfCard from "../components/library/PdfCard";
 import { usePdfLibrary, type CatalogPdf } from "../hooks/usePdfLibrary";
 import UniversalFileViewer from "../components/library/UniversalFileViewer";
-import { addBlobToDefaultLibrary, addFilesToFolder, getOrCreateFolder } from "../services/personalLibrary";
+import { getOrCreateFolder } from "../services/personalLibrary";
 import { toast } from "sonner";
+import { useSelectedLibraryImport } from "../hooks/useSelectedLibraryImport";
 import { selectionHaptic, tapHaptic } from "@/lib/native/haptics";
 
 
@@ -44,51 +45,19 @@ const Library = () => {
 
   const [open, setOpen] = useState<{ title: string; url: string; filename: string } | null>(null);
 
-  const [adding, setAdding] = useState(false);
+  const { runImport, importing: adding } = useSelectedLibraryImport();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleAddLocalFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
+    const files = Array.from(e.target.files ?? []);
     e.target.value = "";
-    if (!files || files.length === 0) return;
-    setAdding(true);
-    // Single-file path keeps the original "Added to My Library" toast.
-    if (files.length === 1) {
-      const file = files[0];
-      const t = toast.loading(`Adding "${file.name}"…`);
-      try {
-        await addBlobToDefaultLibrary(file, file.name, file.name);
-        toast.success("Added to My Library", { id: t });
-        window.dispatchEvent(new Event("personalLibrary:refresh"));
-      } catch (err) {
-        toast.error((err as Error)?.message || "Could not add file", { id: t });
-      } finally {
-        setAdding(false);
-      }
-      return;
-    }
-    // Batch path: dedup + serial import via the write queue, with progress.
-    const t = toast.loading(`Importing 0 / ${files.length}…`);
+    if (!files.length || adding) return;
     try {
       const folder = await getOrCreateFolder("Saved PDFs");
-      const result = await addFilesToFolder(
-        folder.id,
-        files,
-        "device",
-        (done, total, name) => {
-          toast.loading(`Importing ${done} / ${total} — ${name}`, { id: t });
-        }
-      );
-      const parts: string[] = [];
-      if (result.added.length) parts.push(`${result.added.length} added`);
-      if (result.skipped.length) parts.push(`${result.skipped.length} skipped`);
-      if (result.failed.length) parts.push(`${result.failed.length} failed`);
-      toast.success(parts.join(" · ") || "Done", { id: t });
-      window.dispatchEvent(new Event("personalLibrary:refresh"));
+      const result = await runImport(folder.id, files);
+      if (result.cancelled.length) return;
     } catch (err) {
-      toast.error((err as Error)?.message || "Import failed", { id: t });
-    } finally {
-      setAdding(false);
+      toast.error((err as Error)?.message || "Could not add file");
     }
   };
 

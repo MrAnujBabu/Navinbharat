@@ -1,3 +1,4 @@
+import { useSelectedLibraryImport } from "../../../hooks/useSelectedLibraryImport";
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
   // Plus removed — the "Add files" button it powered was deleted (FAB owns adds).
@@ -187,31 +188,21 @@ export default function FolderView({ folder, allFolders, onRefreshOuter, sort = 
   };
 
 
+  const { runImport, importing } = useSelectedLibraryImport();
+
   const handlePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(e.target.files || []);
     e.target.value = "";
     if (!picked.length) return;
 
-    const progressId = toast.loading(`Saving 1 of ${picked.length} files...`);
+    if (importing) return;
     try {
-      const { addFilesToFolder } = await import("../../../services/personalLibrary");
-      const result = await addFilesToFolder(folder.id, picked, "device", (done, total, name) => {
-        toast.loading(done < total ? `Saving ${done + 1} of ${total} files...` : `Saved ${total} files`, {
-          id: progressId, description: name,
-        });
-      });
-      if (result.failed.length || result.skipped.length) {
-        toast.error(`Saved ${result.added.length} of ${picked.length} files`, {
-          id: progressId,
-          description: result.failed[0]?.error || "Device storage is full. Free up space and try again.",
-        });
-      } else {
-        toast.success(`Added ${result.added.length} files`, { id: progressId });
-      }
+      const result = await runImport(folder.id, picked);
+      if (result.cancelled.length) { await refresh(); await onRefreshOuter(); return; }
       await refresh();
       await onRefreshOuter();
     } catch (err) {
-      toast.error((err as Error)?.message || "Could not add files", { id: progressId });
+      toast.error((err as Error)?.message || "Could not add files");
     }
   };
 

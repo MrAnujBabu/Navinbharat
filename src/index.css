@@ -283,25 +283,34 @@ body[data-lovable-dialog-open="true"] [data-floating-fab="true"] {
      gutters were the persistent light strip after immersive mode hid the OS
      bars. Floating controls handle their own insets when required. */
   .nb-library-reader-stage {
+    --reader-band: 0 0% 0%;
     width: 100vw;
     height: 100dvh;
     min-height: 100dvh;
     overflow: hidden;
     background-color: #000;
   }
-  /* Every transient PDF layer uses the black reader floor, including loading
-     and error placeholders. The PDF bitmap itself is untouched, so ordinary
-     white documents still render white while gaps never flash a white band. */
-  .nb-library-reader-stage .nb-pdf-surface,
-  .nb-library-reader-stage .bg-card,
-  .nb-library-reader-stage .bg-background,
-  .nb-library-reader-stage .bg-neutral-100 {
-    background-color: #000 !important;
+  /* Only the actual reader floor is black. Loading, dialogs and controls
+     retain their semantic backgrounds; never blanket-override bg-* utilities. */
+  .nb-library-reader-stage .nb-pdf-surface {
+    background-color: hsl(var(--reader-band));
   }
-  .nb-library-reader-stage .react-pdf__Document,
-  .nb-library-reader-stage .react-pdf__Page,
-  .nb-library-reader-stage .react-pdf__Page__canvas {
-    background-color: #000 !important;
+  .nb-library-reader-stage [aria-busy="true"] {
+    background-color: hsl(var(--background));
+  }
+  .nb-autoscroll-backdrop .nb-autoscroll-panel {
+    max-height: 85%;
+  }
+  @media (max-height: 520px) {
+    .nb-autoscroll-backdrop:focus-within {
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .nb-autoscroll-backdrop:focus-within .nb-autoscroll-panel {
+      height: auto;
+      max-height: 100%;
+      max-width: 24rem;
+    }
   }
   /* The root element paints the band behind the status bar / notch in the
      browser — leave it white and a strip bleeds through above the reader. */

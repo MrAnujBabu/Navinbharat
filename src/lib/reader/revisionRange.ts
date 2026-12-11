@@ -1,0 +1,33 @@
+import type { PageBox } from "./dwellEngine";
+export type RevisionRange = { from: number; to: number };
+export function parseRevisionRange(from: string, to: string, total: number): RevisionRange {
+  if (!total) throw new Error("Pages are still loading. Try again in a moment.");
+  const first = Number(from), last = Number(to);
+  if (!/^\d+$/.test(from.trim()) || !/^\d+$/.test(to.trim()) || !Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last > total || last < first) {
+    throw new Error(`Choose pages from 1 to ${total}, with the end after the start.`);
+  }
+  return { from: first, to: last };
+}
+export function revisionScrollBounds(range: RevisionRange | null, pages: PageBox[], viewportHeight: number, maxScroll: number): { min: number; max: number } | null {
+  if (!range) return { min: 0, max: Math.max(0, maxScroll) };
+  const first = pages.find((page) => page.page === range.from);
+  const last = pages.find((page) => page.page === range.to);
+  if (!first || !last) return null;
+  const min = Math.max(0, Math.min(maxScroll, first.top));
+  return { min, max: Math.max(min, Math.min(maxScroll, last.top + last.height - viewportHeight)) };
+}
+/** Persistent virtual page slots are available even before their canvases render. */
+export function measureRevisionPages(root: HTMLElement): PageBox[] {
+  const origin = root.getBoundingClientRect().top - root.scrollTop;
+  const slots = root.querySelectorAll<HTMLElement>("[data-page]");
+  const nodes = slots.length ? slots : root.querySelectorAll<HTMLElement>(".react-pdf__Page");
+  return Array.from(nodes, (node, index) => {
+    const rect = node.getBoundingClientRect();
+    return { page: Number(node.dataset.page || node.dataset.pageNumber) || index + 1, top: rect.top - origin, height: rect.height };
+  }).sort((a, b) => a.top - b.top);
+}
+export function revisionDwell<T extends { route: number[]; pages: number[] }>(settings: T, range: RevisionRange | null): T {
+  if (!range) return settings;
+  const includes = (page: number) => page >= range.from && page <= range.to;
+  return { ...settings, route: settings.route.filter(includes), pages: settings.pages.filter(includes) };
+}

@@ -28,6 +28,7 @@
   // whole device pixels in Android WebView, so a per-frame 0.1px delta was
   // being rounded away entirely — the old accumulator zeroed the remainder
   // and 0.1x/0.2x/0.5x barely moved. We own the position as a float.
+  var revisionRange = null;
   var pos = null;
   var lastAtEnd = null;
   var lastStateAt = 0;
@@ -52,6 +53,17 @@
   var routeStop = 0;       // screenful slice inside the waypoint page (A4 mode)
   var routeDir = 0;        // last direction we asked the parent for
   var dwellKey = null;     // "page:slice" already paused on for this direction
+
+  function revisionBounds(c) {
+    var max = Math.max(0, c.scrollHeight - c.clientHeight);
+    if (!revisionRange) return { min: 0, max: max };
+    if (Date.now() - dwellTopsAt > 500 || !dwellTops.length) { dwellTopsAt = Date.now(); measureDwellTops(c); }
+    var first = dwellTops.find(function (p) { return p.page === revisionRange.from; });
+    var last = dwellTops.find(function (p) { return p.page === revisionRange.to; });
+    if (!first || !last) return null;
+    var min = Math.max(0, Math.min(max, first.top));
+    return { min: min, max: Math.max(min, Math.min(max, last.top + last.height - c.clientHeight)) };
+  }
 
   function routeActive() {
     return dwellCfg.enabled && dwellCfg.seconds > 0 &&
@@ -195,7 +207,8 @@
   }
 
   window.addEventListener("message", function (e) {
-    var data = e && e.data;
+    if (!e || e.source !== parent) return;
+    var data = e.data;
     if (!data || typeof data !== "object") return;
     if (data.type === "nb-autoscroll-tick") {
       var c = getContainer();
@@ -207,7 +220,9 @@
           return;
         }
         if (dwellUntil && tickNow >= dwellUntil) dwellUntil = 0;
-        var max = c.scrollHeight - c.clientHeight;
+        var bounds = revisionBounds(c);
+        if (!bounds) return;
+        var max = bounds.max;
         // Re-seed when the user scrolled with a finger/wheel, so manual input
         // coexists with autoscroll instead of being fought frame by frame.
         if (pos === null || Math.abs(c.scrollTop - pos) > 2) pos = c.scrollTop;
@@ -233,9 +248,10 @@
             }
           }
         }
+        if (target !== null) target = Math.max(bounds.min, Math.min(max, target));
         // Clamp both ends so reverse autoscroll parks at the top instead of
         // accumulating a negative position.
-        pos = Math.max(0, Math.min(max, pos + dy));
+        pos = Math.max(bounds.min, Math.min(max, pos + dy));
         // Integer part goes to the scroller (it can only land on whole
         // pixels); the 0-1px remainder is painted as a compositor transform on
         // the pages wrapper so 0.1-0.5x glides instead of stepping 1px every
@@ -301,7 +317,8 @@
         }
 
 
-        var atEnd = pos + c.clientHeight >= c.scrollHeight - 1;
+        var atEnd = pos >= max - 1;
+        var atStart = pos <= bounds.min + 1;
         // Only reply when `atEnd` flips, or at most every 250ms. Replying on
         // every tick meant 60 structured-clone hops per second in each
         // direction for a value nothing else consumes.
@@ -311,18 +328,29 @@
           lastStateAt = now;
           try {
             e.source && e.source.postMessage(
-              { type: "nb-autoscroll-state", atEnd: atEnd, scrollTop: pos },
+              { type: "nb-autoscroll-state", atEnd: atEnd, atStart: atStart, scrollTop: pos },
               "*"
             );
           } catch (_) {}
         }
+      }
+    } else if (data.type === "nb-revision-range") {
+      var requested = data.range;
+      revisionRange = requested && Number.isInteger(requested.from) && Number.isInteger(requested.to) && requested.from > 0 && requested.to >= requested.from ? requested : null;
+      resetDwell();
+      var rangeContainer = getContainer();
+      var rangeBounds = rangeContainer && revisionBounds(rangeContainer);
+      if (data.jump && rangeBounds) {
+        rangeContainer.scrollTop = data.reverse ? rangeBounds.max : rangeBounds.min;
+        pos = rangeContainer.scrollTop;
+        postPageState();
       }
     } else if (data.type === "nb-autoscroll-dwell") {
       var cfg = data.dwell || {};
       var sanitizeList = function (v) {
         return Array.isArray(v)
           ? v.map(Number)
-              .filter(function (n) { return isFinite(n) && n > 0 && n < 100000; })
+              .filter(function (n) { return Number.isSafeInteger(n) && n > 0; })
               .slice(0, MAX_LIST_LENGTH)
           : [];
       };

@@ -1,45 +1,39 @@
-/**
- * Tiny global flag toggled by LessonView / PdfViewer when a media-heavy
- * surface is mounted. The personal library queue checks this and pauses
- * heavy file IO so the video player or lesson PDF never stutters.
- */
+/** Mounted documents are busy surfaces, but must not stall local imports. */
 let count = 0;
+let mediaCount = 0;
 const listeners = new Set<(busy: boolean) => void>();
-
-function emit() {
-  const busy = count > 0;
-  listeners.forEach((l) => l(busy));
-}
-
-export function pushPlayerBusy(): () => void {
+function emit() { listeners.forEach((listener) => listener(count > 0)); }
+export function pushPlayerBusy(kind: "media" | "document" = "media"): () => void {
   count++;
+  if (kind === "media") mediaCount++;
   emit();
   let released = false;
   return () => {
     if (released) return;
     released = true;
     count = Math.max(0, count - 1);
+    if (kind === "media") mediaCount = Math.max(0, mediaCount - 1);
     emit();
   };
 }
-
-export function isPlayerBusy(): boolean {
-  return count > 0;
-}
-
+export function isPlayerBusy(): boolean { return count > 0; }
 export function onPlayerBusyChange(cb: (busy: boolean) => void): () => void {
   listeners.add(cb);
-  return () => listeners.delete(cb);
+  return () => { listeners.delete(cb); };
 }
-
-/** Resolve when no player is busy (polls every 200ms, max waits 30s). */
-export function waitForPlayerIdle(timeoutMs = 30_000): Promise<void> {
-  return new Promise((resolve) => {
-    if (!isPlayerBusy()) return resolve();
+/** Only media blocks writes. Abort tears down the waiting timer immediately. */
+export function waitForPlayerIdle(timeoutMs = 30_000, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(signal.reason); return; }
+    if (!mediaCount) { resolve(); return; }
     const start = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = () => { if (timer !== undefined) clearTimeout(timer); signal?.removeEventListener("abort", abort); };
+    const abort = () => { cleanup(); reject(signal?.reason); };
+    signal?.addEventListener("abort", abort, { once: true });
     const tick = () => {
-      if (!isPlayerBusy() || Date.now() - start > timeoutMs) return resolve();
-      setTimeout(tick, 200);
+      if (!mediaCount || Date.now() - start >= timeoutMs) { cleanup(); resolve(); return; }
+      timer = setTimeout(tick, 200);
     };
     tick();
   });

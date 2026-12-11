@@ -51,9 +51,12 @@ function tx<T>(
     (db) =>
       new Promise<T>((resolve, reject) => {
         const t = db.transaction(store, mode);
+        let result: T;
         const req = run(t.objectStore(store));
-        req.onsuccess = () => resolve(req.result as T);
-        req.onerror = () => reject(req.error);
+        req.onsuccess = () => { result = req.result as T; };
+        t.oncomplete = () => { db.close(); resolve(result); };
+        t.onerror = () => { db.close(); reject(t.error || req.error); };
+        t.onabort = () => { db.close(); reject(t.error || new Error("Note storage write was cancelled.")); };
       })
   );
 }
@@ -81,13 +84,20 @@ export async function setReadingPage(id: string, page: number): Promise<void> {
 
 // ---------- Notes ----------
 
+const draftKey = (id: string) => `nb:note-draft:${id}`;
+const noteWrites = new Map<string, Promise<void>>();
+/** Synchronous crash/close recovery copy; IndexedDB remains the durable index. */
+export function preserveNoteDraft(id: string, md: string): void {
+  try { localStorage.setItem(draftKey(id), md); } catch { /* IDB save still runs */ }
+}
+function noteDraft(id: string): string | null {
+  try { return localStorage.getItem(draftKey(id)); } catch { return null; }
+}
 export async function getNote(id: string): Promise<string> {
-  try {
-    const row = await tx<NoteRow | undefined>(NOTES, "readonly", (s) => s.get(id));
-    return row?.md ?? "";
-  } catch {
-    return "";
-  }
+  const draft = noteDraft(id);
+  if (draft !== null) return draft;
+  const row = await tx<NoteRow | undefined>(NOTES, "readonly", (store) => store.get(id));
+  return noteDraft(id) ?? row?.md ?? "";
 }
 
 async function mirrorNoteToFilesystem(id: string, md: string) {
@@ -108,10 +118,18 @@ async function mirrorNoteToFilesystem(id: string, md: string) {
 }
 
 export async function saveNote(id: string, md: string): Promise<void> {
-  await tx(NOTES, "readwrite", (s) =>
-    s.put({ id, md, updated_at: new Date().toISOString() } as NoteRow)
-  );
-  void mirrorNoteToFilesystem(id, md);
+  if (noteDraft(id) === null) preserveNoteDraft(id, md);
+  const previous = noteWrites.get(id) ?? Promise.resolve();
+  const write = previous.catch(() => {}).then(async () => {
+    await tx(NOTES, "readwrite", (store) => store.put({ id, md, updated_at: new Date().toISOString() } as NoteRow));
+    if (noteDraft(id) === md) {
+      try { localStorage.removeItem(draftKey(id)); } catch { /* recovery copy can stay */ }
+    }
+    void mirrorNoteToFilesystem(id, md);
+  });
+  noteWrites.set(id, write);
+  try { await write; }
+  finally { if (noteWrites.get(id) === write) noteWrites.delete(id); }
 }
 
 /** Parse [[wikilinks]] out of note markdown. */

@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { getNote, saveNote, extractWikiLinks } from "../../../services/libraryNotes";
+import { getNote, saveNote, preserveNoteDraft, extractWikiLinks } from "../../../services/libraryNotes";
 import { listAllFolders, listItems } from "../../../services/personalLibrary";
 import {
   openInObsidian,
@@ -123,6 +123,7 @@ export default function NotesPanel({ itemId, title, onOpenLink, keyboardInset = 
     italic: false,
   });
 
+  const draftRef = useRef({ id: itemId, md: "", dirty: false });
   const saveTimer = useRef<number | null>(null);
   /** Cleared on unmount so a late autosave can't setState on a dead sheet. */
   const statusTimer = useRef<number | null>(null);
@@ -147,6 +148,7 @@ export default function NotesPanel({ itemId, title, onOpenLink, keyboardInset = 
     getNote(itemId)
       .then((md) => {
         if (!alive) return;
+        draftRef.current = { id: itemId, md, dirty: false };
         setValue(md);
         setMode(md.trim() ? "read" : "write");
         focusOnWriteRef.current = false;
@@ -162,6 +164,10 @@ export default function NotesPanel({ itemId, title, onOpenLink, keyboardInset = 
     return () => {
       alive = false;
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
+      const draft = draftRef.current;
+      if (draft.id === itemId && draft.dirty) {
+        void saveNote(itemId, draft.md).catch(() => { /* recovery draft survives */ });
+      }
     };
   }, [itemId]);
 
@@ -240,6 +246,8 @@ export default function NotesPanel({ itemId, title, onOpenLink, keyboardInset = 
 
   const onChange = useCallback(
     (md: string) => {
+      draftRef.current = { id: itemId, md, dirty: true };
+      preserveNoteDraft(itemId, md);
       setValue(md);
       setStatus("saving");
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
@@ -249,7 +257,9 @@ export default function NotesPanel({ itemId, title, onOpenLink, keyboardInset = 
         saveNote(itemId, md)
           .then(() => {
             if (!aliveRef.current) return;
+            if (draftRef.current.md === md) draftRef.current.dirty = false;
             setStatus("saved");
+            if (statusTimer.current) window.clearTimeout(statusTimer.current);
             statusTimer.current = window.setTimeout(() => {
               if (aliveRef.current) setStatus("idle");
             }, 1500);
@@ -384,7 +394,9 @@ export default function NotesPanel({ itemId, title, onOpenLink, keyboardInset = 
 
   const flush = useCallback(async () => {
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
-    await saveNote(itemId, value);
+    const md = draftRef.current.id === itemId ? draftRef.current.md : value;
+    await saveNote(itemId, md);
+    if (draftRef.current.md === md) draftRef.current.dirty = false;
   }, [itemId, value]);
 
   /** `flush` that reports instead of throwing — for click handlers. */
@@ -510,6 +522,7 @@ export default function NotesPanel({ itemId, title, onOpenLink, keyboardInset = 
         </div>
       )}
 
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain flex flex-col">
       {/* Header — title/status on top, export actions on their own row so
           nothing gets squeezed on a 360dp phone. */}
       <div className="shrink-0 border-b px-3 pb-2 pt-2.5">
@@ -664,7 +677,7 @@ export default function NotesPanel({ itemId, title, onOpenLink, keyboardInset = 
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-24 flex-1 overflow-y-auto">
         {loading ? (
           <div className="flex h-full items-center justify-center text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin" />
@@ -693,11 +706,11 @@ export default function NotesPanel({ itemId, title, onOpenLink, keyboardInset = 
               focusedRef.current = false;
               setFocused(false);
               setLinkQuery(null);
-              void flush();
+              void flushSafe();
             }}
             spellCheck={false}
             placeholder="Yahan likho… **bold**, *italic*, [[wikilinks]] se PDFs jodo"
-            className="h-full min-h-[40vh] w-full resize-none border-0 bg-transparent px-4 py-3 text-base leading-relaxed outline-none placeholder:text-muted-foreground/70"
+            className="h-full min-h-24 w-full resize-none border-0 bg-transparent px-4 py-3 text-base leading-relaxed outline-none placeholder:text-muted-foreground/70"
           />
         )}
       </div>
@@ -719,6 +732,8 @@ export default function NotesPanel({ itemId, title, onOpenLink, keyboardInset = 
           </div>
         </div>
       )}
+
+      </div>
 
       {/* Floating composer toolbar — Lovable plan editor grammar */}
       {mode === "write" && !loading && (
