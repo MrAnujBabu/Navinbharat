@@ -68,6 +68,11 @@ export interface AutoScrollOptions {
   iframeRef?: React.RefObject<HTMLIFrameElement | null>;
   /** Stable per-document id — enables per-doc speed + auto-resume via localStorage. */
   docKey?: string;
+  /**
+   * Changes when the reader swaps its scroll surface. The engine rebinds to the
+   * new element without leaving its running state; the hook is never remounted.
+   */
+  surfaceKey?: number | string;
 }
 
 /**
@@ -79,7 +84,7 @@ export interface AutoScrollOptions {
  * - For same-origin scrollers we increment scrollTop on rAF.
  * - For cross-origin iframes we send periodic ArrowDown keydown events (best-effort).
  */
-export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOptions) {
+export function useAutoScroll({ targetRef, iframeRef, docKey, surfaceKey }: AutoScrollOptions) {
   const [active, setActive] = useState(false);
   const [revisionRange, setRevisionRangeState] = useState<RevisionRange | null>(() => {
     try {
@@ -531,6 +536,9 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
       // Cached page boxes (relative to the scroller's content) for repeat mode.
       let pageTops: PageBox[] = [];
       let pageTopsAt = 0;
+      // Rotation changes every slot height at once; re-measure on the first
+      // frame after a width change so bounds never lag behind the new layout.
+      let lastWidth = el.clientWidth;
       // Derived dwell targets. In A4 mode one page can expand into many
       // screenful stops, so rebuilding this list on every animation frame
       // would allocate hundreds of objects per second on a long scan.
@@ -570,6 +578,10 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
         }
 
         const documentMax = el.scrollHeight - el.clientHeight;
+        if (el.clientWidth !== lastWidth) {
+          lastWidth = el.clientWidth;
+          if (pageTops.length || revisionRangeRef.current) { pageTopsAt = ts; measurePages(); }
+        }
         if (revisionRangeRef.current && (ts - pageTopsAt > 500 || !pageTops.length)) {
           pageTopsAt = ts;
           measurePages();
@@ -998,7 +1010,20 @@ export function useAutoScroll({ targetRef, iframeRef, docKey }: AutoScrollOption
       el.removeEventListener("pointerup", onUp);
       el.removeEventListener("pointercancel", onUp);
     };
-  }, [active, targetRef, start, stop]);
+  }, [active, targetRef, start, stop, surfaceKey]);
+
+  // A swapped scroll surface (viewer re-resolved its element) must not pause
+  // or restart the session: rebind the running engine to the new element.
+  const seenSurfaceRef = useRef(surfaceKey);
+  useEffect(() => {
+    if (seenSurfaceRef.current === surfaceKey) return;
+    seenSurfaceRef.current = surfaceKey;
+    if (!activeRef.current || pausedRef.current) return;
+    const el = targetRef?.current ?? null;
+    if (el && behaviorElRef.current === el) return;
+    stop();
+    start();
+  }, [surfaceKey, targetRef, start, stop]);
 
   const pause = useCallback(() => {
     pausedRef.current = true;

@@ -966,10 +966,10 @@ export default function DocReaderShell({
         </div>
 
         {/* Reader overlays — autoscroll FAB + Drive-style page pill.
-            `surfaceTick` remounts them once the viewer surface resolves so the
-            pill's scroll listener attaches to the real element. */}
+            `surfaceTick` only re-attaches the pill's scroll listener; it is
+            never a key here, so rotation cannot reset autoscroll state. */}
         <ReaderOverlays
-          key={`overlays-${surfaceTick}`}
+          surfaceKey={surfaceTick}
           targetRef={scrollElRef}
           iframeRef={iframeElRef}
           docKey={itemId || url}
