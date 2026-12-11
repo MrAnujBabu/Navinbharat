@@ -32,4 +32,5 @@
 - [ ] Commit the verified Sentry PDF fix to GitHub main immediately; then finish the 2026-12-07 screenshot/recording fix
 
 - [x] Add a reveal control for the floating tools that auto-hides after exactly 3 seconds — clock tests and mobile browser verified
-- [ ] Remove artificial selected-file batch caps in My Library; import every selected file sequentially and release completed file references.
+- [x] Remove artificial selected-file batch caps in both library pickers; attempt every file sequentially with 100 ms pauses and live progress. Removed selected-file size/dedup rejection; 15 service tests passed, including 51 files, >300 MB sizes, pacing and real quota exhaustion; preview build clean.
+- [ ] Verify unlimited batch imports on the user's signed-in Android device — blocked: external Supabase cannot provide a sandbox sign-in session and no Android device is available; signed-out mobile preview has no runtime errors.

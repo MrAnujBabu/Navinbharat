@@ -32,6 +32,64 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("personal library saves and names", () => {
+  it("saves all 51 selected files instead of dropping files after 25", async () => {
+    const folder = await lib.createFolder("Unlimited batch");
+    const files = Array.from({ length: 51 }, (_, i) => new File([`file ${i}`], `${i}.pdf`) as unknown as globalThis.File);
+    const progress = vi.fn();
+    const result = await lib.addFilesToFolder(folder.id, files, "device", progress);
+    expect(result.added).toHaveLength(51);
+    expect(result.skipped).toEqual([]);
+    expect(result.failed).toEqual([]);
+    expect(await lib.listItems(folder.id)).toHaveLength(51);
+    expect(progress).toHaveBeenCalledWith(2, 51, "2.pdf");
+    expect(progress).toHaveBeenLastCalledWith(51, 51, "");
+    for (const item of result.added) expect((await fileDB.get(item.id))?.blob.size).toBe(item.size_bytes);
+  }, 20000);
+
+  it("does not reject a selected file above 300 MB or a batch above 300 MB", async () => {
+    const folder = await lib.createFolder("Large files");
+    // Synthetic size avoids allocating hundreds of MB in the test runner;
+    // exercise the real import and quota decisions with small backing bytes.
+    const files = ["large.pdf", "second.pdf"].map((name) => {
+      const file = new File(["%PDF test"], name) as unknown as globalThis.File;
+      Object.defineProperty(file, "size", { value: 301 * 1024 * 1024 });
+      return file;
+    });
+    const result = await lib.addFilesToFolder(folder.id, files);
+    expect(result.added.map((item) => item.size_bytes)).toEqual([301 * 1024 * 1024, 301 * 1024 * 1024]);
+    expect(result.skipped).toEqual([]);
+    expect(result.failed).toEqual([]);
+  });
+
+  it("attempts same-name selected files and waits at least 100 ms between sequential writes", async () => {
+    const folder = await lib.createFolder("Sequential imports");
+    const starts: number[] = [];
+    const progress = vi.fn((done: number, total: number) => {
+      if (done < total) starts.push(performance.now());
+    });
+    const result = await lib.addFilesToFolder(folder.id, [pdf(), pdf()], "device", progress);
+    expect(result.added).toHaveLength(2);
+    expect(result.skipped).toEqual([]);
+    const first = starts[0];
+    const second = starts[1];
+    expect(first).toBeTypeOf("number");
+    expect(second).toBeTypeOf("number");
+    if (first === undefined || second === undefined) throw new Error("Missing import progress");
+    expect(second - first).toBeGreaterThanOrEqual(100);
+  });
+
+  it("reports actual device quota exhaustion and still attempts the next selected file", async () => {
+    const folder = await lib.createFolder("Full device");
+    vi.stubGlobal("navigator", { storage: { estimate: async () => ({ quota: 1, usage: 1 }) } });
+    const result = await lib.addFilesToFolder(folder.id, [pdf(), pdf()]);
+    expect(result.added).toEqual([]);
+    expect(result.failed).toEqual([]);
+    expect(result.skipped).toEqual([
+      { name: pdf().name, reason: "quota" },
+      { name: pdf().name, reason: "quota" },
+    ]);
+  });
+
   it("notifies mounted lists immediately after file bytes and metadata are committed", async () => {
     const folder = await lib.createFolder("Immediate refresh");
     const listener = vi.fn();

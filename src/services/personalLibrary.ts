@@ -713,24 +713,6 @@ function mimeForExt(ext: string, fallback = "application/octet-stream") {
   return fallback;
 }
 
-/** Pre-flight WebView heap pressure check. On 1–2 GB Android the V8 heap
- *  limit is ~256–512 MB. If the heap is already >75 % full when an import
- *  starts, the next big File reference + base64 chunks WILL OOM-kill the
- *  WebView. Refuse early with a clear message instead of crashing. */
-function assertHeapHeadroom(fileBytes: number) {
-  const mem = (performance as Performance & { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
-  if (!mem || !mem.jsHeapSizeLimit) return;
-  const limit = mem.jsHeapSizeLimit;
-  const used = mem.usedJSHeapSize;
-  // Need at least the file size + 32 MB working buffer free.
-  const headroomNeeded = Math.min(fileBytes, 96 * 1024 * 1024) + 32 * 1024 * 1024;
-  if (limit - used < headroomNeeded) {
-    throw new Error(
-      "Phone is low on memory right now. Close other apps/tabs and try again."
-    );
-  }
-}
-
 /** Add a File (from <input type=file>) into a folder. */
 export async function addFileToFolder(
   folder_id: string,
@@ -738,14 +720,6 @@ export async function addFileToFolder(
   source: "device" | "lesson" = "device",
   options: { title?: string; signal?: AbortSignal } = {},
 ): Promise<PersonalItem> {
-  if (file.size > MAX_FILE_BYTES) {
-    throw new Error(
-      `File too large (${Math.round(file.size / 1024 / 1024)} MB). Maximum is ${Math.round(
-        MAX_FILE_BYTES / 1024 / 1024
-      )} MB per file.`
-    );
-  }
-  assertHeapHeadroom(file.size);
   // Reserve space immediately so a parallel canAdd() sees this byte budget
   // as already-spoken-for. Released in the finally block below regardless
   // of whether the write succeeds or rolls back.
@@ -821,8 +795,7 @@ export async function addFileToFolder(
 }
 
 /**
- * Batch import many files at once. Dedups by (name + size) against existing
- * items in the target folder. Imports sequentially through the write queue so
+ * Attempt every selected file, including same-name files. Imports sequentially through the write queue so
  * we never hold two large base64 streams in memory at the same time.
  * Returns per-file outcomes so the caller can render a useful summary toast.
  */
@@ -838,49 +811,35 @@ export async function addFilesToFolder(
   source: "device" | "lesson" = "device",
   onProgress?: (done: number, total: number, currentName: string) => void
 ): Promise<BatchImportResult> {
-  const list = Array.from(files);
+  const list: Array<File | undefined> = Array.from(files);
   const result: BatchImportResult = { added: [], skipped: [], failed: [] };
   if (list.length === 0) return result;
 
-  // Build a dedup key set from what's already in the folder.
-  const existing = await itemDB.byFolder(folder_id);
-  const seen = new Set(existing.map((it) => `${it.file_name}::${it.size_bytes}`));
-
-  let done = 0;
-  for (const file of list) {
-    onProgress?.(done, list.length, file.name);
-    const key = `${file.name}::${file.size}`;
-    if (seen.has(key)) {
-      result.skipped.push({ name: file.name, reason: "duplicate" });
-      done++;
-      continue;
-    }
-    if (file.size > MAX_FILE_BYTES) {
-      result.skipped.push({ name: file.name, reason: "too-large" });
-      done++;
-      continue;
-    }
+  for (let index = 0; index < list.length; index++) {
+    let file = list[index];
+    if (!file) continue;
+    const name = file.name;
+    onProgress?.(index, list.length, name);
     try {
       const rec = await addFileToFolder(folder_id, file, source);
       result.added.push(rec);
-      seen.add(key);
     } catch (err) {
       const msg = (err as Error)?.message || String(err);
-      if (/out of storage|Library is full/i.test(msg)) {
+      if (isQuotaError(err) || /out of storage|Library is full/i.test(msg)) {
         result.skipped.push({ name: file.name, reason: "quota" });
       } else {
         result.failed.push({ name: file.name, error: msg });
       }
     }
-    done++;
-    onProgress?.(done, list.length, file.name);
-    // Breather between files so the UI thread can paint progress AND so V8
-    // gets a window to GC the just-released File reference before the next
-    // 100 MB blob lands. setTimeout(120) is long enough for a minor GC pass
-    // on low-RAM Android without feeling sluggish.
-    await new Promise((r) => setTimeout(r, 120));
-    await yieldToUi();
+    // Release this queue's reference before giving the WebView a chance to GC.
+    list[index] = undefined;
+    file = undefined;
+    if (index + 1 < list.length) {
+      await new Promise((r) => setTimeout(r, 100));
+      await yieldToUi();
+    }
   }
+  onProgress?.(list.length, list.length, "");
   return result;
 }
 

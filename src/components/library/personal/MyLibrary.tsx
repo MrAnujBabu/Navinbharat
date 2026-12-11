@@ -184,37 +184,16 @@ export default function MyLibrary() {
     e.target.value = "";
     if (!picked.length) return;
 
-    // Batch safety caps — prevent OOM crash when the user selects a huge
-    // set (e.g. long-press "select all" on a big folder). Passing the raw
-    // FileList retains blob refs for every selected file in JS memory,
-    // enough to kill the Android WebView before the first write finishes.
-    const MAX_FILES_PER_BATCH = 25;
-    const MAX_TOTAL_BYTES = 300 * 1024 * 1024;
-    let files = picked;
-    let dropped = 0;
-    if (files.length > MAX_FILES_PER_BATCH) {
-      dropped = files.length - MAX_FILES_PER_BATCH;
-      files = files.slice(0, MAX_FILES_PER_BATCH);
-    }
-    let running = 0;
-    files = files.filter((f) => {
-      if (running + f.size > MAX_TOTAL_BYTES) { dropped++; return false; }
-      running += f.size;
-      return true;
-    });
-    if (dropped > 0) {
-      toast(`${dropped} skipped (batch limit ${MAX_FILES_PER_BATCH} files / 300 MB). Add the rest in a second pick.`);
-    }
-    if (!files.length) return;
-
+    const progressId = toast.loading(`Saving 1 of ${picked.length} files...`);
     try {
       const targetFolder = path.length ? path[path.length - 1] : await getOrCreateFolder("General");
-      // Use the batch importer — it dedupes, runs serially through the write
-      // queue, inserts a 120 ms GC breather between files, and surfaces
-      // per-file skip/fail reasons instead of crashing the whole batch on
-      // a single low-memory file.
       const { addFilesToFolder } = await import("../../../services/personalLibrary");
-      const res = await addFilesToFolder(targetFolder.id, files);
+      const res = await addFilesToFolder(targetFolder.id, picked, "device", (done, total, name) => {
+        toast.loading(done < total ? `Saving ${done + 1} of ${total} files...` : `Saved ${total} files`, {
+          id: progressId, description: name,
+        });
+      });
+      toast.dismiss(progressId);
       const added = res.added.length;
       const skipped = res.skipped.length;
       const failed = res.failed.length;
@@ -225,12 +204,12 @@ export default function MyLibrary() {
       } else if (failed) {
         toast.error(res.failed[0].error || "Import failed");
       } else if (skipped) {
-        toast(`Skipped ${skipped} file${skipped > 1 ? "s" : ""} (duplicate or too large)`);
+        toast.error("Device storage is full. Free up space and try again.");
       }
       await refresh();
       if (!path.length) setPath([targetFolder]);
     } catch (err) {
-      toast.error((err as Error)?.message || "Could not add file");
+      toast.error((err as Error)?.message || "Could not add file", { id: progressId });
     }
   };
 
