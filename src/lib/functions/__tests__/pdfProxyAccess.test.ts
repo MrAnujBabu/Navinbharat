@@ -15,7 +15,7 @@ vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({
   storage: { from: () => ({ createSignedUrl: async () => ({ data: null, error: null }), upload: async () => ({ error: null }) }) },
 }) }));
 import { handler, isAllowedPdfUrl } from "../pdf-proxy.server";
-import { Deno } from "../_shared/deno-shim.server";
+import { Deno, publicSupabaseFallback } from "../_shared/deno-shim.server";
 const target = "https://prod-recordings.vedantu.com/NOTES/PROD/6aeaddc616902948637f074f.pdf";
 const request = (token = false) => new Request(`https://app.test/api/public/functions/v1/pdf-proxy?kind=url&url=${encodeURIComponent(target)}&download=1${token ? "&token=test-session" : ""}`);
 beforeEach(() => {
@@ -53,8 +53,21 @@ describe("public library relay authorization", () => {
   });
   it("fails closed when deployment lacks ownership configuration", async () => {
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
-    expect((await handler(request())).status).toBe(503);
+    const response = await handler(request());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "Document access is not configured on this deployment", missing: ["SUPABASE_SERVICE_ROLE_KEY"] });
     expect(fetch).not.toHaveBeenCalled();
+  });
+  it("reads public build-time Vercel configuration even when public runtime variables are absent", () => {
+    const build = { VITE_SUPABASE_URL: "https://external-build.test", VITE_SUPABASE_PUBLISHABLE_KEY: "build-public-key" };
+    expect(publicSupabaseFallback("SUPABASE_URL", build)).toBe("https://external-build.test");
+    expect(publicSupabaseFallback("SUPABASE_ANON_KEY", build)).toBe("build-public-key");
+    expect(publicSupabaseFallback("SUPABASE_SERVICE_ROLE_KEY", build)).toBeUndefined();
+  });
+  it("never accepts a browser-exposed private-key fallback", () => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+    vi.stubEnv("VITE_SUPABASE_SERVICE_ROLE_KEY", "not-a-safe-private-key");
+    expect(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")).toBeUndefined();
   });
   it("rejects malicious hosts, ports and credential URLs", () => {
     expect(isAllowedPdfUrl("https://prod-recordings.vedantu.com.attacker.test/file.pdf")).toBe(false);

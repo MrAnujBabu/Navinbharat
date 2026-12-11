@@ -62,10 +62,15 @@ const isOversize = (res: Response): boolean => {
 let SUPABASE_URL: string | undefined;
 let SUPABASE_ANON_KEY: string | undefined;
 let adminClient: ReturnType<typeof createClient> | null = null;
+let missingRuntimeConfig: string[] = [];
 function configureRuntime() {
   SUPABASE_URL = Deno.env.get("SUPABASE_URL");
   SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  missingRuntimeConfig = [
+    ...(!SUPABASE_URL ? ["SUPABASE_URL"] : []),
+    ...(!serviceKey ? ["SUPABASE_SERVICE_ROLE_KEY"] : []),
+  ];
   adminClient = SUPABASE_URL && serviceKey
     ? createClient(SUPABASE_URL, serviceKey, { auth: { persistSession: false } }) : null;
 }
@@ -815,7 +820,7 @@ Deno.serve(async (req) => {
         });
       }
       if (!adminClient) {
-        return new Response(JSON.stringify({ error: "Document access is not configured on this deployment" }), {
+        return new Response(JSON.stringify({ error: "Document access is not configured on this deployment", missing: missingRuntimeConfig }), {
           status: 503, headers: headersWithCors({ "Content-Type": "application/json" }),
         });
       }

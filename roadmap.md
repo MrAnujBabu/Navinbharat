@@ -58,3 +58,10 @@
 - [x] Deliver all committed My Library fixes to GitHub main without overwriting Android release history.
 - [ ] Prepare updated legacy Android source and dispatch the APK workflow; inspect its result — first run failed on Array.at compatibility; corrected source 42044f46fed22c8729756c5582566c61a3b25f0b prepared with 39 selected files.
 - [ ] Verify local PDF and Notes reopening with networking disabled; distinguish live deployment/device checks — Notes recovered offline and landscape verified; preview PDF reopen cannot fetch its development worker. Live deployment revealed missing sw.js; generation now targets Nitro's actual public output directory, awaiting redeployment.
+
+## Additional autoscroll verification — December 11
+- [ ] Verify one revision round means down to the end and back up to the start.
+- [ ] Exercise manual page-20 repositioning near page 15 in the 15–28 range; check direction, pause/resume and round counting under demanding settings.
+- [ ] Inspect the reported cannot-automatically-merge PR status without overwriting branch history.
+
+- [ ] Investigate why live Vercel PDF relay cannot read configuration although the external Supabase service-role key is set.

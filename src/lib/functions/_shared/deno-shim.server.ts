@@ -1,15 +1,29 @@
 // Minimal Deno compatibility for backend functions ported from the source project.
 type Handler = (req: Request) => Response | Promise<Response>;
 
+type PublicBuildConfig = {
+  VITE_SUPABASE_URL?: string;
+  VITE_SUPABASE_PUBLISHABLE_KEY?: string;
+  VITE_SUPABASE_ANON_KEY?: string;
+};
+export function publicSupabaseFallback(key: string, config: PublicBuildConfig): string | undefined {
+  if (key === "SUPABASE_URL") return config.VITE_SUPABASE_URL;
+  if (key === "SUPABASE_ANON_KEY" || key === "SUPABASE_PUBLISHABLE_KEY") {
+    return config.VITE_SUPABASE_PUBLISHABLE_KEY || config.VITE_SUPABASE_ANON_KEY;
+  }
+  return undefined;
+}
+
 const env = {
   get(key: string): string | undefined {
     const v = process.env[key];
     if (v !== undefined && v !== "") return v;
     // Only public configuration has VITE fallbacks; private keys never do.
-    if (key === "SUPABASE_URL") return process.env["VITE_SUPABASE_URL"];
+    if (key === "SUPABASE_URL") return process.env["VITE_SUPABASE_URL"] || publicSupabaseFallback(key, import.meta.env);
     if (key === "SUPABASE_ANON_KEY" || key === "SUPABASE_PUBLISHABLE_KEY") {
       return process.env["SUPABASE_ANON_KEY"] || process.env["SUPABASE_PUBLISHABLE_KEY"] ||
-        process.env["VITE_SUPABASE_PUBLISHABLE_KEY"] || process.env["VITE_SUPABASE_ANON_KEY"];
+        process.env["VITE_SUPABASE_PUBLISHABLE_KEY"] || process.env["VITE_SUPABASE_ANON_KEY"] ||
+        publicSupabaseFallback(key, import.meta.env);
     }
     return undefined;
   },
