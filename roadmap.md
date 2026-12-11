@@ -79,3 +79,7 @@
 - [x] Repair APK folder-count rerender loop and verify on the exact legacy source; FolderGrid regression passes with original dependencies. Full web suite: 103 tests passed. Corrected Android source saved separately without merging into web main.
 - [x] Measure heavy web imports through the actual file-picker button — 337 MiB synthetic PDF fixture saved in 5.37 seconds with networking disabled; both 337 MiB items read back in the library. This is a sandbox browser measurement, not a physical Android or Botany-file timing guarantee.
 - [ ] Verify v1.2.41 on a physical Android phone: keyboard/white-strip behavior, actual Botany 337 MB import speed and cold offline reading — waits on user's device; APK successfully built and delivered.
+
+- [x] Rotation keeps page, settings and autoscroll; real page sizes for slots; dark placeholders for dark PDFs
+- [ ] Commit, sync GitHub main, backport to Android release branch, dispatch APK
+- [ ] Check Sentry issues (connect Sentry chat connector)

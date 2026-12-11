@@ -24,6 +24,8 @@ import { loadDeck, resetDeck } from "../../lib/reader/shuffleDeck";
 
 interface Props {
   targetRef?: React.RefObject<HTMLElement | null>;
+  /** Bumped when the reader swaps its scroll surface; never used as a React key. */
+  surfaceKey?: number | string;
   iframeRef?: React.RefObject<HTMLIFrameElement | null>;
   /** Vertical offset above the bottom edge (px). Default 84 (above Save FAB). */
   bottomOffset?: number;
@@ -50,7 +52,7 @@ export { MAX_SPEED };
  * - Long-press (≥280ms) → open speed picker (presets + fine slider, 0.01 step,
  *   floor 0.02x for ultra-slow reading)
  */
-export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84, onActiveChange, visible = true, docKey, anchorEl }: Props): JSX.Element | null {
+export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84, onActiveChange, visible = true, docKey, anchorEl, surfaceKey }: Props): JSX.Element | null {
   const host = usePortalHost();
   const {
     active,
@@ -70,7 +72,7 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
     loopDir,
     revisionRange, startRevision, clearRevisionRange,
     resetAllSettings: resetEngineSettings,
-  } = useAutoScroll({ targetRef, iframeRef, docKey });
+  } = useAutoScroll({ targetRef, iframeRef, docKey, surfaceKey });
   const looping = active && !!loop?.enabled && loopRound > 0;
   // While looping the arrow follows the live leg (down, then back up).
   const showUp = looping ? loopDir < 0 : reverse;
@@ -203,7 +205,7 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
     setShuffleFromText(""); setShuffleToText("");
     setPrefsState({ ...DEFAULT_SHUFFLE_PREFS });
     saveShufflePrefs({ ...DEFAULT_SHUFFLE_PREFS });
-    toast.success("Autoscroll settings reset to default");
+    toast.success("Autoscroll settings reset to default", { id: "autoscroll-reset" });
   };
 
   const shufflePageCount = resolvePageCount();

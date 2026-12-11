@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -180,6 +181,7 @@ const isTransportDeath = (err: unknown): boolean => {
 
 
 import { computeFitPageWidth } from "../../lib/pdfFit";
+import { A4_RATIO, anchorScrollTop, averageLuminance, findReadingAnchor, slotRatio, toneFromLuminance, type ReadingAnchor, type SlotTone } from "../../lib/reader/pageSlots";
 export { computeFitPageWidth };
 import { measureContentBox, fitToContent, type ContentFit } from "../../lib/pdfContentBox";
 
@@ -203,7 +205,12 @@ function LazyPage({
   smartFit = false,
   releaseWhenDistant = false,
   pixelRatio,
+  estimatedRatio,
+  onRatio,
 }: {
+  /** Height/width from the real PDF page size (document default until known). */
+  estimatedRatio: number;
+  onRatio?: (page: number, ratio: number) => void;
   pageNumber: number;
   width: number;
   rootRef: React.RefObject<HTMLElement | null>;
@@ -222,7 +229,8 @@ function LazyPage({
     releaseWhenDistant,
     onVisible,
   });
-  const [pageRatio, setPageRatio] = useState(1.414);
+  const [ownRatio, setOwnRatio] = useState<number | null>(null);
+  const pageRatio = ownRatio ?? estimatedRatio;
   const placeholderHeight = Math.round(width * pageRatio);
   const [fit, setFit] = useState<ContentFit | null>(null);
 
@@ -233,7 +241,11 @@ function LazyPage({
     (page: unknown) => {
       const loadedPage = page as { getViewport: (options: { scale: number }) => { width: number; height: number } };
       const viewport = loadedPage.getViewport({ scale: 1 });
-      if (viewport.width > 0 && viewport.height > 0) setPageRatio(viewport.height / viewport.width);
+      if (viewport.width > 0 && viewport.height > 0) {
+        const ratio = viewport.height / viewport.width;
+        setOwnRatio(ratio);
+        onRatio?.(pageNumber, ratio);
+      }
       if (!smartFit) return;
       const p = page as Parameters<typeof measureContentBox>[0];
       void (async () => {
@@ -244,7 +256,7 @@ function LazyPage({
         if (next) setFit(next);
       })();
     },
-    [smartFit, width]
+    [smartFit, width, onRatio, pageNumber]
   );
 
   // Fully blank sheet (trailing page of a Sheets export) — collapse it.
@@ -269,7 +281,7 @@ function LazyPage({
             onRenderSuccess={() => onRendered(pageNumber)}
             renderAnnotationLayer
             renderTextLayer={false}
-          loading={<div style={{ width: fit.cropWidth, height: fit.cropHeight }} className="bg-neutral-100 dark:bg-neutral-900" />}
+          loading={<div style={{ width: fit.cropWidth, height: fit.cropHeight }} className="nb-slot-ph bg-neutral-100 dark:bg-neutral-900" />}
           />
         </div>
       </div>
@@ -294,10 +306,10 @@ function LazyPage({
           onRenderSuccess={() => onRendered(pageNumber)}
           renderAnnotationLayer
           renderTextLayer={false}
-            loading={<div style={{ width, height: placeholderHeight }} className="bg-neutral-100 dark:bg-neutral-900" />}
+            loading={<div style={{ width, height: placeholderHeight }} className="nb-slot-ph bg-neutral-100 dark:bg-neutral-900" />}
         />
       ) : (
-        <div style={{ width, height: placeholderHeight }} className="bg-neutral-100 dark:bg-neutral-900" />
+        <div style={{ width, height: placeholderHeight }} className="nb-slot-ph bg-neutral-100 dark:bg-neutral-900" />
       )}
     </div>
   );
@@ -308,6 +320,10 @@ function LazyPage({
  * Local files (capacitor://, file://) are materialised into blob URLs so the
  * pdf.js worker can read them; remote URLs stream via range requests.
  */
+type SizedPdfDoc = {
+  getPage: (n: number) => Promise<{ getViewport: (o: { scale: number }) => { width: number; height: number } }>;
+};
+
 const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
   ({ url, title, showLoadingOverlay = true, onSurfaceTap, onFirstByte, initialPage, onPageChange, onReady, onZoomChange, readerId }, ref) => {
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -326,6 +342,20 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     }, []);
 
     const [numPages, setNumPages] = useState(0);
+    // Real page sizes: page 1 sets the default for every unrendered slot and a
+    // background pass fills in mixed-size pages, so jumps land on the right page.
+    const [defaultRatio, setDefaultRatio] = useState(A4_RATIO);
+    const [pageRatios, setPageRatios] = useState<number[]>([]);
+    const knownRatiosRef = useRef<number[]>([]);
+    const handleRatio = useCallback((page: number, ratio: number) => {
+      knownRatiosRef.current[page - 1] = ratio;
+    }, []);
+    // Placeholder tone learned from rendered pages so dark slides never flash white.
+    const toneKey = `nb-pdf-tone:${url.slice(0, 200)}`;
+    const [slotTone, setSlotTone] = useState<SlotTone | null>(() => {
+      try { const v = localStorage.getItem(toneKey); return v === "dark" || v === "light" ? v : null; } catch { return null; }
+    });
+    const toneSamplesRef = useRef(0);
     const [error, setError] = useState<string | null>(null);
     /** Set when the failure can only be resolved outside the app (Drive download disabled). */
     const [errorAction, setErrorAction] = useState<{ label: string; url: string; exclusive?: boolean } | null>(null);
@@ -736,6 +766,49 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     }), [commitZoom, measureFitWidth, zoomAroundCentre]);
 
     const renderWidth = Math.round(pageWidth * zoom);
+
+    // ── Rotation anchor ─────────────────────────────────────────────────────
+    // Every slot height scales with width, so a raw scrollTop lands on another
+    // page after rotation. Track page + fraction at the top edge and restore it
+    // when the width changes (zoom keeps its own focal anchoring).
+    const readingAnchorRef = useRef<ReadingAnchor | null>(null);
+    const slotBoxAt = useCallback((index: number) => {
+      const el = scrollRef.current;
+      const child = pagesWrapperRef.current?.children[index] as HTMLElement | undefined;
+      if (!el || !child) return null;
+      const rect = child.getBoundingClientRect();
+      return { top: rect.top - el.getBoundingClientRect().top + el.scrollTop, height: rect.height };
+    }, []);
+    useEffect(() => {
+      const el = surfaceEl;
+      if (!el) return;
+      let raf = 0;
+      const track = () => {
+        raf = 0;
+        const count = pagesWrapperRef.current?.children.length ?? 0;
+        readingAnchorRef.current = findReadingAnchor(count, slotBoxAt, el.scrollTop);
+      };
+      const onScroll = () => { if (!raf) raf = requestAnimationFrame(track); };
+      el.addEventListener("scroll", onScroll, { passive: true });
+      return () => { el.removeEventListener("scroll", onScroll); if (raf) cancelAnimationFrame(raf); };
+    }, [surfaceEl, slotBoxAt]);
+    const lastLayoutRef = useRef({ width: renderWidth, zoom });
+    useLayoutEffect(() => {
+      const prev = lastLayoutRef.current;
+      lastLayoutRef.current = { width: renderWidth, zoom };
+      if (prev.width === renderWidth || prev.zoom !== zoom) return;
+      const anchor = readingAnchorRef.current;
+      const el = scrollRef.current;
+      if (!anchor || !el) return;
+      const restore = () => {
+        const top = anchorScrollTop(anchor, slotBoxAt(anchor.index));
+        if (top != null) el.scrollTop = top;
+        readingAnchorRef.current = anchor;
+      };
+      restore();
+      // Canvases re-rasterise a frame later; pin the same page once more.
+      requestAnimationFrame(restore);
+    }, [renderWidth, zoom, slotBoxAt]);
 
 
     // ── Zoom memory guard (crash-shield) ────────────────────────────────────
@@ -1217,6 +1290,36 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     );
 
 
+    const sizeRunRef = useRef(0);
+    const measurePageSizes = useCallback(async (doc: SizedPdfDoc, n: number) => {
+      const run = ++sizeRunRef.current;
+      const ratioOf = async (page: number) => {
+        const p = await doc.getPage(page);
+        const vp = p.getViewport({ scale: 1 });
+        return vp.width > 0 && vp.height > 0 ? vp.height / vp.width : null;
+      };
+      try {
+        const first = await ratioOf(1);
+        if (run !== sizeRunRef.current) return;
+        if (first) setDefaultRatio(first);
+        const ratios: number[] = first ? [first] : [];
+        let mixed = false;
+        for (let page = 2; page <= n; page++) {
+          const r = await ratioOf(page);
+          if (run !== sizeRunRef.current) return;
+          if (r) { ratios[page - 1] = r; if (first && Math.abs(r - first) > 0.01) mixed = true; }
+          // Yield so scrolling and rendering stay smooth on very large files.
+          if (page % 50 === 0) {
+            await new Promise((resolve) => window.setTimeout(resolve, 0));
+            if (mixed && page % 500 === 0) setPageRatios(ratios.slice());
+          }
+        }
+        if (run === sizeRunRef.current && mixed) setPageRatios(ratios);
+      } catch {
+        /* Estimates stay at the page-1 / A4 default. */
+      }
+    }, []);
+
     const onLoadSuccess = useCallback(
       (doc: { numPages: number }) => {
         const n = doc.numPages;
@@ -1231,6 +1334,9 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         setError(null);
         setProgress(null);
         setNumPages(n);
+        knownRatiosRef.current = [];
+        setPageRatios([]);
+        void measurePageSizes(doc as unknown as SizedPdfDoc, n);
 
         archiveStallRetriesRef.current = 0;
         transportRetriesRef.current = 0;
@@ -1243,7 +1349,27 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       [onFirstByte, readerId, route]
     );
 
+    const sampleTone = useCallback((page: number) => {
+      if (toneSamplesRef.current >= 3) return;
+      const canvas = scrollRef.current?.querySelector<HTMLCanvasElement>(`[data-page="${page}"] canvas`);
+      const ctx = canvas?.getContext("2d", { willReadFrequently: false });
+      if (!canvas || !ctx || !canvas.width || !canvas.height) return;
+      try {
+        const pts: Array<readonly [number, number]> = [[0.02, 0.02], [0.98, 0.02], [0.5, 0.5], [0.02, 0.98], [0.98, 0.98]];
+        const samples = pts.map(([x, y]) => {
+          const d = ctx.getImageData(Math.floor(x * (canvas.width - 1)), Math.floor(y * (canvas.height - 1)), 1, 1).data;
+          return [d[0] ?? 255, d[1] ?? 255, d[2] ?? 255] as const;
+        });
+        const tone = toneFromLuminance(averageLuminance(samples));
+        if (!tone) return;
+        toneSamplesRef.current += 1;
+        setSlotTone(tone);
+        try { localStorage.setItem(toneKey, tone); } catch {}
+      } catch { /* tainted or unavailable canvas: keep current tone */ }
+    }, [toneKey]);
+
     const handleRendered = useCallback((page: number) => {
+      sampleTone(page);
       if (readyFiredRef.current) return;
       readyFiredRef.current = true;
       traceReader(route, "ready", "first-page-rendered", { page, pages: numPages });
@@ -1252,7 +1378,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         emitPdfLifecycle("pdf-ready", readerId, { page, pages: numPages, url: url.slice(0, 120) });
       } catch {}
       onReady?.();
-    }, [numPages, onReady, readerId, route, url]);
+    }, [numPages, onReady, readerId, route, url, sampleTone]);
 
     // Throttle progress dispatch: pdf.js fires `onLoadProgress` per chunk
     // (60+/s on slow nets), which spammed setState + custom events. We
@@ -1569,6 +1695,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       <div
         ref={setScrollEl}
         data-pdf-page-count={numPages || undefined}
+        data-slot-tone={slotTone ?? undefined}
         data-archive-virtualized={isArchiveSource(src) ? "true" : undefined}
         className={cn(
           "nb-pdf-surface absolute inset-0 overflow-y-auto overscroll-contain bg-neutral-100 [&_.react-pdf__Document]:w-full [&_.react-pdf__Page]:!mx-auto [&_.react-pdf__Page]:!w-full [&_.react-pdf__Page]:!max-w-full [&_.react-pdf__Page__canvas]:!h-auto [&_.react-pdf__Page__canvas]:!w-full [&_.react-pdf__Page__canvas]:!max-w-full [&_.react-pdf__Page__canvas]:!block [&_.annotationLayer_section]:!pointer-events-auto dark:bg-neutral-900",
@@ -1666,6 +1793,8 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
                     smartFit={isSheetsSource(url)}
                     releaseWhenDistant={releaseDistantPages}
                     pixelRatio={pixelRatio}
+                    estimatedRatio={slotRatio(pageRatios, i, defaultRatio)}
+                    onRatio={handleRatio}
                   />
                 ))}
             </div>

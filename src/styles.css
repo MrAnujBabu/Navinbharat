@@ -1277,3 +1277,11 @@ body.nb-screenshot-shield-active [data-lesson-root] [contenteditable="true"] {
   -webkit-user-select: text;
   user-select: text;
 }
+
+/* Dark PDFs (chalkboard slides): unrendered slots and the page gutter match
+   the page tone so scrolling never flashes white. Light documents keep the
+   default light placeholders. */
+[data-slot-tone="dark"],
+[data-slot-tone="dark"] .nb-slot-ph {
+  background-color: #18181b !important;
+}

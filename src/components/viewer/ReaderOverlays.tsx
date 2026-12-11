@@ -22,6 +22,11 @@ interface Props {
   /** Keep the page chip on screen while the reader chrome is visible. */
   pinned?: boolean;
   docKey?: string;
+  /**
+   * Bumped when the viewer resolves a new scroll surface. Only the page pill
+   * remounts on it; autoscroll keeps its state and rebinds in place.
+   */
+  surfaceKey?: number | string;
   /** Soft-keyboard height, so the debug panel never hides behind it. */
   keyboardInset?: number;
   /** Page navigation is available in portrait and landscape. */
@@ -44,6 +49,7 @@ export default function ReaderOverlays({
   visible,
   pinned,
   docKey,
+  surfaceKey,
   keyboardInset = 0,
   showPageChip = true,
   autoScrollAnchorEl,
@@ -58,9 +64,10 @@ export default function ReaderOverlays({
         visible={visible}
         docKey={docKey}
         anchorEl={autoScrollAnchorEl}
+        surfaceKey={surfaceKey}
       />
       {showPageChip && (
-        <PageIndicatorPill targetRef={targetRef} iframeRef={iframeRef} pinned={pinned} />
+        <PageIndicatorPill key={`pill-${surfaceKey ?? 0}`} targetRef={targetRef} iframeRef={iframeRef} pinned={pinned} />
       )}
       {readerDebugEnabled() && (
         <Suspense fallback={null}>
