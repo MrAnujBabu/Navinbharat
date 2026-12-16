@@ -13,15 +13,17 @@
 
 ## GitHub delivery and APK 1.2.44
 - [x] Link GitHub API and verify access to MrAnujBabu/Navinbharat
-- [ ] Deliver committed web changes to GitHub main without replacing remote-only native files
-- [ ] Backport selected reader files onto the exact 1.2.43 Android release tree, test, prepare 1.2.44 and dispatch APK
+- [x] Deliver committed web changes to GitHub main without replacing remote-only native files — f3f0c8fadb3dff0bee63d17d2bc25a7d40ee8132
+- [x] Backport 24 reader files onto exact 1.2.43 Android release tree; typecheck clean, 92 tests pass; source db379843e96ed85a0156ade77a863ed8702c415b; APK 1.2.44 dispatched
+- [x] Finish APK verification/download — GitHub run 49828240808 succeeded; downloaded signed APK, SHA-256 matches release digest and ZIP integrity clean
 - [ ] Check the real 275 MB / 2450-page PDF on the owner’s Android phone — waits on signed APK and device
 
 ## Import into this project (second move) — December 16
 - [x] Bring the full app from the uploaded archive into this project; build OK, 127 tests pass, home, sign-in, sign-up, privacy and the signed-out redirect checked in the browser
 - [x] Confirm where data lives — user confirmed: keep the existing external Supabase project
-- [ ] Add the private keys (backend private key, Razorpay, Zoom, Bunny, MSG91, Firecrawl, YouTube, Sentry, admin password) — waits on: the user being ready; until then /api/functions/v1/platform-stats returns 500 on the home page
-- [ ] Verify signed-in flows — waits on: keys and a test account
+- [x] Connect external Supabase with stored service-role key; /api/functions/v1/platform-stats returns 200 and live counts
+- [ ] Add remaining provider keys (Razorpay, Zoom, Bunny, MSG91, Firecrawl, YouTube, Sentry, admin password) — waits on owner’s secure entry
+- [ ] Verify signed-in course, payment and admin flows — external Supabase cannot mint a sandbox session; owner must check with their own sign-in, remaining providers need their keys. Device-owned My Library was browser-tested offline.
 
 ## Import into this project — December 16
 - [x] Bring the full app from the uploaded archive into this project; build clean, 119 tests pass, public pages and sign-in screen open, existing backend reachable
