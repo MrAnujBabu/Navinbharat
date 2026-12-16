@@ -9,6 +9,7 @@ import { loadCore } from "../lib/native/core";
 import { loadFilesystem } from "../lib/native/filesystem";
 import { fetchWithAuthRetry } from "../lib/pdfProxyAuthRetry";
 import { parseStorageUrl, refreshSignedStorageUrl } from "../lib/refreshSignedStorageUrl";
+import { blobLooksLikePdf, RANGE_BLOB_MIN_BYTES } from "../lib/reader/blobRangeTransport";
 
 
 /**
@@ -26,6 +27,8 @@ import { parseStorageUrl, refreshSignedStorageUrl } from "../lib/refreshSignedSt
 export type LocalPdfState = {
   src: string | null;
   data: Uint8Array | null;
+  /** Large saved file read slice by slice by pdf.js instead of being copied into memory. */
+  blob?: Blob | null;
   loading: boolean;
   error: string | null;
   /** true when the source had to be materialised into a blob (local file). */
@@ -367,6 +370,17 @@ export function useLocalPdfSource(url: string, retryNonce = 0): LocalPdfState {
           try { await downloadFileDB.put(Number(dlId), blob); } catch { /* best-effort repair */ }
         }
         if (!alive) return;
+        // Large files stay on disk: pdf.js reads only the slices it needs, so
+        // page 1 shows without the whole document passing through memory.
+        if (blob.size >= RANGE_BLOB_MIN_BYTES) {
+          if (!(await blobLooksLikePdf(blob))) {
+            throw new Error("InvalidPdf: response is not a PDF (server may have returned an error page)");
+          }
+          if (!alive) return;
+          setState({ src: null, data: null, blob, loading: false, error: null, isLocal: true });
+          addBreadcrumb("pdf", "materialize-local:range", { size: blob.size });
+          return;
+        }
         const ab = await blob.arrayBuffer();
         // Validate the payload is actually a PDF (starts with `%PDF-`).
         // pdf-proxy / signed-URL failures sometimes return 200 OK with an

@@ -34,7 +34,7 @@ export default function ReaderDebugPanel({ keyboardInset = 0 }: { keyboardInset?
     <div
       data-testid="reader-debug-panel"
       className="fixed left-2 z-[90] max-w-[70vw] rounded-lg border border-border bg-card/95 px-2 py-1 font-mono text-[10px] text-foreground shadow-lg backdrop-blur"
-      style={{ bottom: 8 + keyboardInset }}
+      style={{ bottom: 150 + keyboardInset }}
     >
       <button
         type="button"

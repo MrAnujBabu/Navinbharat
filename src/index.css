@@ -1154,3 +1154,43 @@ body.nb-screenshot-shield-active [data-lesson-root] [contenteditable="true"] {
 [data-slot-tone="dark"] .nb-slot-ph {
   background-color: #18181b !important;
 }
+
+/* PDF page slots: the box has the page's real shape, the viewer's colour (or the
+   colour its last image had) and the page number until an image is ready, so a
+   page is never a white rectangle and the layout never moves. */
+.nb-page-slot {
+  background-color: var(--nb-slot-bg, var(--nb-doc-bg, transparent));
+  contain: layout paint;
+}
+.nb-slot-num {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  color: rgb(128 128 128 / 0.75);
+  pointer-events: none;
+  user-select: none;
+}
+.nb-page-slot[data-painted] > .nb-slot-num {
+  display: none;
+}
+.nb-page-bitmap {
+  position: absolute;
+  inset: 0;
+}
+.nb-page-bitmap > canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.nb-pdf-surface .react-pdf__Page.nb-page-layer {
+  position: relative;
+  z-index: 1;
+  background-color: transparent !important;
+  min-height: 0 !important;
+}

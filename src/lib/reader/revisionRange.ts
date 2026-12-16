@@ -1,3 +1,4 @@
+import { readPageLayout } from "./pageLayout";
 import type { PageBox } from "./dwellEngine";
 export type RevisionRange = { from: number; to: number };
 export function parseRevisionRange(from: string, to: string, total: number): RevisionRange {
@@ -18,6 +19,9 @@ export function revisionScrollBounds(range: RevisionRange | null, pages: PageBox
 }
 /** Persistent virtual page slots are available even before their canvases render. */
 export function measureRevisionPages(root: HTMLElement): PageBox[] {
+  // Virtualized reader: far pages are not in the DOM, their positions are computed.
+  const computed = readPageLayout(root);
+  if (computed) return computed;
   const origin = root.getBoundingClientRect().top - root.scrollTop;
   const slots = root.querySelectorAll<HTMLElement>("[data-page]");
   const nodes = slots.length ? slots : root.querySelectorAll<HTMLElement>(".react-pdf__Page");
@@ -30,4 +34,26 @@ export function revisionDwell<T extends { route: number[]; pages: number[] }>(se
   if (!range) return settings;
   const includes = (page: number) => page >= range.from && page <= range.to;
   return { ...settings, route: settings.route.filter(includes), pages: settings.pages.filter(includes) };
+}
+/** Fired on the reader scroller whenever the retained revision range changes. */
+export const REVISION_RETAIN_EVENT = "nb:revision-retain";
+/**
+ * Tell the page slots which range keeps its canvases while revision autoscroll runs.
+ * Published only when every page of the range is measured and `fits` accepts the
+ * summed height; otherwise slots fall back to releasing distant pages.
+ */
+export function publishRevisionRetention(root: HTMLElement, range: RevisionRange | null, pages: PageBox[], fits: (rangeHeightPx: number) => boolean): void {
+  let next = "";
+  if (range) {
+    let height = 0, found = 0;
+    for (const page of pages) if (page.page >= range.from && page.page <= range.to) { height += page.height; found += 1; }
+    if (found === range.to - range.from + 1 && fits(height)) next = `${range.from}-${range.to}`;
+  }
+  if ((root.dataset.revisionRetain ?? "") === next) return;
+  if (next) root.dataset.revisionRetain = next; else delete root.dataset.revisionRetain;
+  root.dispatchEvent(new Event(REVISION_RETAIN_EVENT));
+}
+export function isRevisionRetained(root: HTMLElement | null | undefined, page: number): boolean {
+  const match = /^(\d+)-(\d+)$/.exec(root?.dataset.revisionRetain ?? "");
+  return !!match && page >= Number(match[1]) && page <= Number(match[2]);
 }

@@ -1,4 +1,4 @@
-import { Minus } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
 import { tapHaptic } from "../../../lib/native/haptics";
 import { MIN_ZOOM } from "../../../lib/pdfZoom";
 
@@ -7,6 +7,7 @@ interface Props {
   visible: boolean;
   onZoomBy: (factor: number) => void;
   onFitWidth: () => void;
+  allowZoomIn?: boolean;
 }
 
 /**
@@ -16,7 +17,7 @@ interface Props {
  * button. Minus steps back toward 100%, which is the hard floor; tapping the
  * percentage resets straight to fit-width.
  */
-export default function ReaderZoomControls({ zoom, visible, onZoomBy, onFitWidth }: Props) {
+export default function ReaderZoomControls({ zoom, visible, onZoomBy, onFitWidth, allowZoomIn = false }: Props) {
   const atFloor = zoom <= MIN_ZOOM + 0.005;
   return (
     <div
@@ -36,6 +37,7 @@ export default function ReaderZoomControls({ zoom, visible, onZoomBy, onFitWidth
         >
           <Minus className="h-5 w-5" />
         </button>
+        {allowZoomIn && <button type="button" aria-label="Zoom in" onClick={() => { void tapHaptic("light"); onZoomBy(1.25); }} className="flex h-11 w-11 items-center justify-center rounded-full text-foreground active:scale-[0.94]"><Plus className="h-5 w-5" /></button>}
         <button
           type="button"
           aria-label={`Zoom ${Math.round(zoom * 100)} percent — tap to fit width`}

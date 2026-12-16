@@ -52,3 +52,64 @@ export function toneFromLuminance(lum: number | null): SlotTone | null {
   if (lum == null) return null;
   return lum < 0.35 ? "dark" : "light";
 }
+
+export type Rgb = readonly [number, number, number];
+
+const median = (values: number[]): number => {
+  const sorted = values.slice().sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)] ?? 255;
+};
+
+/**
+ * Background colour of a rendered page, from the outer ring of a small
+ * `size`×`size` RGBA thumbnail of it. The per-channel median ignores the few
+ * edge pixels that land on text or a logo.
+ */
+export function dominantEdgeColor(pixels: ArrayLike<number>, size: number): Rgb | null {
+  if (size < 2 || pixels.length < size * size * 4) return null;
+  const r: number[] = [];
+  const g: number[] = [];
+  const b: number[] = [];
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      if (x !== 0 && y !== 0 && x !== size - 1 && y !== size - 1) continue;
+      const i = (y * size + x) * 4;
+      r.push(pixels[i] ?? 255);
+      g.push(pixels[i + 1] ?? 255);
+      b.push(pixels[i + 2] ?? 255);
+    }
+  }
+  return [median(r), median(g), median(b)];
+}
+
+export interface ColorVote { count: number; rgb: Rgb; page: number }
+
+/**
+ * Records one page's background and returns the document's most common one:
+ * the colour an unpainted page is most likely to have. Each page votes once;
+ * a tie goes to the later page, so a cover never outvotes the body.
+ */
+export function voteSlotColor(votes: Map<string, ColorVote>, seen: Set<number>, rgb: Rgb, page: number): Rgb {
+  if (!seen.has(page)) {
+    seen.add(page);
+    // Near-identical shades count as one colour.
+    const key = rgb.map((c) => c >> 4).join(",");
+    const prev = votes.get(key);
+    votes.set(key, { count: (prev?.count ?? 0) + 1, rgb, page: Math.max(page, prev?.page ?? 0) });
+  }
+  let best: ColorVote | null = null;
+  for (const vote of votes.values()) {
+    if (!best || vote.count > best.count || (vote.count === best.count && vote.page > best.page)) best = vote;
+  }
+  return best?.rgb ?? rgb;
+}
+
+export const rgbCss = (rgb: Rgb): string => `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+
+/** Parses the `rgb(r, g, b)` strings this module writes; anything else is null. */
+export function parseRgbCss(value: string | null | undefined): Rgb | null {
+  const m = value?.match(/^rgb\((\d{1,3}), (\d{1,3}), (\d{1,3})\)$/);
+  if (!m) return null;
+  const rgb = [Number(m[1]), Number(m[2]), Number(m[3])] as const;
+  return rgb.every((c) => c >= 0 && c <= 255) ? rgb : null;
+}

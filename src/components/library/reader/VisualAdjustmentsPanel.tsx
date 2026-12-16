@@ -1,0 +1,19 @@
+import { SlidersHorizontal, X } from "lucide-react";
+import { useState } from "react";
+import { DEFAULT_VISUAL_ADJUSTMENTS, type VisualAdjustments } from "@/lib/reader/visualAdjustments";
+interface Props { value: VisualAdjustments; onChange: (value: VisualAdjustments) => void }
+export default function VisualAdjustmentsPanel({ value, onChange }: Props) {
+  const [open, setOpen] = useState(false);
+  return <div className="nb-reader-visual-controls fixed right-3 z-[80]" style={{ top: "calc(env(safe-area-inset-top, 0px) + 72px)" }} onClick={(e) => e.stopPropagation()}>
+    {open && <section aria-label="Visual adjustments" className="mb-2 w-[min(290px,calc(100vw-24px))] rounded-xl border bg-card p-4 text-card-foreground shadow-lg">
+      <div className="mb-3 flex items-center justify-between"><h2 className="text-sm font-semibold">Visual adjustments</h2><button type="button" aria-label="Close visual adjustments" onClick={() => setOpen(false)} className="flex h-9 w-9 items-center justify-center"><X className="h-4 w-4" /></button></div>
+      <label className="mb-3 block text-sm">Brightness <span className="float-right tabular-nums">{value.brightness}%</span><input aria-label="Brightness" type="range" min="40" max="160" step="5" value={value.brightness} onChange={(e) => onChange({ ...value, brightness: Number(e.target.value) })} className="mt-2 w-full" /></label>
+      <label className="mb-3 block text-sm">Contrast <span className="float-right tabular-nums">{value.contrast}%</span><input aria-label="Contrast" type="range" min="50" max="180" step="5" value={value.contrast} onChange={(e) => onChange({ ...value, contrast: Number(e.target.value) })} className="mt-2 w-full" /></label>
+      <label className="mb-3 flex min-h-9 items-center justify-between text-sm">Invert colours<input type="checkbox" checked={value.invert} onChange={(e) => onChange({ ...value, invert: e.target.checked })} /></label>
+      <label className="mb-3 flex min-h-9 items-center justify-between text-sm">Grayscale<input type="checkbox" checked={value.grayscale} onChange={(e) => onChange({ ...value, grayscale: e.target.checked })} /></label>
+      <button type="button" onClick={() => onChange({ ...DEFAULT_VISUAL_ADJUSTMENTS })} className="min-h-10 w-full rounded-lg border text-sm font-medium">Reset visual adjustments</button>
+      <p className="mt-2 text-xs text-muted-foreground">Saved on this device. Your original file stays unchanged.</p>
+    </section>}
+    <button type="button" aria-label="Visual adjustments" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="ml-auto flex h-11 w-11 items-center justify-center rounded-full border bg-card/95 text-card-foreground shadow-lg"><SlidersHorizontal className="h-5 w-5" /></button>
+  </div>;
+}
