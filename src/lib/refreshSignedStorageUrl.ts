@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/db";
-import { supabaseRuntimeUrl } from "../integrations/supabase/runtime";
+import { supabaseRuntimeUrl } from "@/lib/backend/runtime";
 import { logWarn } from "./log";
 
 /**

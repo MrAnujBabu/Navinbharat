@@ -6,6 +6,8 @@ import { Button } from "../ui/button";
 import PdfViewer, { type PdfViewerHandle } from "../video/PdfViewer";
 import ReaderOverlays from "../viewer/ReaderOverlays";
 import ReaderZoomControls from "./reader/ReaderZoomControls";
+import VisualAdjustmentsPanel from "./reader/VisualAdjustmentsPanel";
+import { DEFAULT_VISUAL_ADJUSTMENTS, normalizeVisualAdjustments, visualFilter, VISUAL_ADJUSTMENTS_KEY, type VisualAdjustments } from "@/lib/reader/visualAdjustments";
 import { usePdfZoomControls } from "../../hooks/usePdfZoomControls";
 
 /* Search is only parsed once the magnifier is tapped — it must never sit in
@@ -63,7 +65,15 @@ export default function DocReaderShell({
   url, title, filename, onBack, hideDownload, onDownloaded, itemId, source = "other", onOpenLink,
   libraryLocalMode = false,
 }: Props) {
-  const [headerVisible, setHeaderVisible] = useState(true);
+  const [headerVisible, setHeaderVisible] = useState(!libraryLocalMode);
+  const [readerReady, setReaderReady] = useState(false);
+  const [visual, setVisual] = useState<VisualAdjustments>({ ...DEFAULT_VISUAL_ADJUSTMENTS });
+  useEffect(() => { try { setVisual(normalizeVisualAdjustments(JSON.parse(localStorage.getItem(VISUAL_ADJUSTMENTS_KEY) || "null"))); } catch { /* defaults */ } }, []);
+  const changeVisual = useCallback((value: VisualAdjustments) => {
+    setVisual(value);
+    try { localStorage.setItem(VISUAL_ADJUSTMENTS_KEY, JSON.stringify(value)); } catch { /* storage blocked */ }
+  }, []);
+  useEffect(() => { setReaderReady(false); }, [url]);
   const [saving, setSaving] = useState(false);
   const [downloadPercent, setDownloadPercent] = useState<number>(0);
   const [savingLibrary, setSavingLibrary] = useState(false);
@@ -297,6 +307,8 @@ export default function DocReaderShell({
   useEffect(() => { readingModeRef.current = readingMode; }, [readingMode]);
   const scheduleHide = () => {
     if (idleTimer.current) window.clearTimeout(idleTimer.current);
+    // My Library controls stay visible while reading; only explicit Reading mode hides them.
+    if (libraryLocalMode) return;
     idleTimer.current = window.setTimeout(() => {
       setFabsVisible(false);
       if (searchOpenRef.current || notesOpenRef.current) return;
@@ -338,8 +350,8 @@ export default function DocReaderShell({
 
 
   useEffect(() => {
-    setHeaderVisible(!fullPage);
-  }, [fullPage]);
+    setHeaderVisible(libraryLocalMode ? true : !fullPage);
+  }, [fullPage, libraryLocalMode]);
 
   // My Library full-page has one system-bar owner: the Android immersive
   // bridge. Do not also call the StatusBar plugin here — two asynchronous
@@ -574,6 +586,7 @@ export default function DocReaderShell({
     // frame's onClick when the click DOES bubble (online PDFs / web preview).
     // Without this guard the header toggled off and instantly back on, so the
     // tap looked dead. Collapse both into one toggle per gesture.
+    if (libraryLocalMode && !readingModeRef.current) return;
     const now = Date.now();
     if (now - lastTapRef.current < 350) return;
     lastTapRef.current = now;
@@ -829,9 +842,9 @@ export default function DocReaderShell({
               // Reading mode hides the toolbar at first, but a tap on the page
               // must bring it back so the pressed Reading-mode button can turn
               // it off again (it used to stay invisible until phone Back).
-              headerVisible ? "opacity-100" : "pointer-events-none opacity-0"
+              readerReady && headerVisible ? "opacity-100" : "pointer-events-none opacity-0"
             }`}
-            aria-hidden={!headerVisible}
+            aria-hidden={!readerReady || !headerVisible}
             onClick={(event) => event.stopPropagation()}
           >
             <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back" className="h-10 w-10">
@@ -946,6 +959,7 @@ export default function DocReaderShell({
         >
 
 
+          <div className="absolute inset-0" style={{ filter: visualFilter(visual) }}>
           <PdfViewer
             ref={viewerRef}
             url={url}
@@ -954,7 +968,7 @@ export default function DocReaderShell({
             chromeVisible={false}
             initialPage={initialPage}
             onPageChange={handlePageChange}
-            onReady={refreshRefs}
+            onReady={() => { setReaderReady(true); refreshRefs(); }}
             onZoomChange={setZoom}
             // Explicit tap forwarding: locally-opened (blob:/capacitor:) PDFs
             // render inside the canvas surface, whose taps were not reaching
@@ -962,6 +976,7 @@ export default function DocReaderShell({
             onSurfaceTap={handleSurfaceTap}
             readerId={readerId}
           />
+          </div>
 
         </div>
 
@@ -986,19 +1001,22 @@ export default function DocReaderShell({
             setAutoActive(a);
             if (a) setHeaderVisible(false);
           }}
-          pinned={headerVisible && !readingMode}
+          pinned={libraryLocalMode ? readerReady : headerVisible && !readingMode}
         />
 
         {/* One-handed zoom control — admin-gated, OFF by default.
             Pinch and double-tap always work regardless of this flag. */}
-        {zoomControlsEnabled && (
+        {(zoomControlsEnabled || libraryLocalMode) && (
           <ReaderZoomControls
             zoom={zoom}
-            visible={headerVisible && !readingMode && !searchOpen}
+            visible={libraryLocalMode ? readerReady && !readingMode && !searchOpen : headerVisible && !readingMode && !searchOpen}
+            allowZoomIn={libraryLocalMode}
             onZoomBy={(factor) => viewerRef.current?.zoomBy(factor)}
             onFitWidth={() => viewerRef.current?.fitWidth()}
           />
         )}
+
+        {readerReady && !readingMode && <VisualAdjustmentsPanel value={visual} onChange={changeVisual} />}
 
         {searchOpen && !libraryLocalMode && (
           <Suspense fallback={null}>
@@ -1027,7 +1045,7 @@ export default function DocReaderShell({
           style={{ bottom: hideDownload ? "calc(env(safe-area-inset-bottom, 0px) + 20px)" : "calc(env(safe-area-inset-bottom, 0px) + 84px)" }}
           className={`fixed left-4 z-40 flex h-11 w-11 items-center justify-center rounded-full border border-border bg-background/85 text-foreground shadow-lg backdrop-blur transition-all duration-300 active:scale-95 ${
             // 3s idle rule + hide while autoscroll runs; tap the page to bring it back.
-            (headerVisible || fabsVisible) && !autoActive
+            (libraryLocalMode ? readerReady && !readingMode : (headerVisible || fabsVisible) && !autoActive)
               ? "opacity-100"
               : "pointer-events-none opacity-0"
           }`}
@@ -1039,7 +1057,7 @@ export default function DocReaderShell({
         <div
           className={`transition-opacity duration-300 ${
             // 3s idle rule + hide while autoscroll runs; tap the page to bring it back.
-            (headerVisible || fabsVisible) && !autoActive && !readingMode
+            (libraryLocalMode ? readerReady && !readingMode : (headerVisible || fabsVisible) && !autoActive && !readingMode)
               ? "opacity-100"
               : "pointer-events-none opacity-0"
           }`}

@@ -1,4 +1,54 @@
-# Roadmap — Naveen Bharat migration
+# Roadmap — Naveen Bharat
+
+## Large-PDF reader: no flicker (owner's 7-point brief, Dec 16 14:05)
+- [x] 1 Placeholders: real page ratio, viewer colour, page number in the middle, no white boxes
+- [x] 2 Page in view first (quick low-res, then sharp), then 2 above/below; cancel pages scrolled away
+- [x] 3 Keep a drawn page on screen until its replacement is ready; small in-memory cache, free the rest
+- [x] 4 Virtualized list: only pages near the viewport exist in the DOM
+- [x] 5 Range/stream loading so page 1 shows fast; progress bar only until first page
+- [x] 6 One loading state on open (no toolbar flash, no second "Opening… %")
+- [x] 7 Page counter, zoom and download buttons stay put while scrolling
+- [x] Test at 390px with a synthetic 221 MB / 2200-page image PDF: fast scroll both ways (8 s each), stop at page 1100, zoom in/out and app resume; 0 white placeholders, 0 viewport gaps, 0 lost images, constant scroll height; first visible image ~0.18 s, stopped-page image ~0.04 s in sandbox Chromium (not physical Android timing)
+- [x] Visual adjustments panel (brightness, contrast, invert, grayscale, reset, remembered) — controls/reset exercised in browser; 145 tests pass
+
+## GitHub delivery and APK 1.2.44
+- [x] Link GitHub API and verify access to MrAnujBabu/Navinbharat
+- [ ] Deliver committed web changes to GitHub main without replacing remote-only native files
+- [ ] Backport selected reader files onto the exact 1.2.43 Android release tree, test, prepare 1.2.44 and dispatch APK
+- [ ] Check the real 275 MB / 2450-page PDF on the owner’s Android phone — waits on signed APK and device
+
+## Import into this project (second move) — December 16
+- [x] Bring the full app from the uploaded archive into this project; build OK, 127 tests pass, home, sign-in, sign-up, privacy and the signed-out redirect checked in the browser
+- [x] Confirm where data lives — user confirmed: keep the existing external Supabase project
+- [ ] Add the private keys (backend private key, Razorpay, Zoom, Bunny, MSG91, Firecrawl, YouTube, Sentry, admin password) — waits on: the user being ready; until then /api/functions/v1/platform-stats returns 500 on the home page
+- [ ] Verify signed-in flows — waits on: keys and a test account
+
+## Import into this project — December 16
+- [x] Bring the full app from the uploaded archive into this project; build clean, 119 tests pass, public pages and sign-in screen open, existing backend reachable
+- [x] Confirm where data lives — user chose to keep everything in their existing Supabase project
+- [ ] Add the private keys this project does not have yet (backend private key, Razorpay, Zoom, Bunny, MSG91, Firecrawl, YouTube, Sentry, admin password) — waits on: user saying they are ready to enter the keys (form was dismissed once)
+- [ ] Verify signed-in flows (course, library, payment, admin) — waits on: keys and a test account
+- [ ] Point Razorpay webhooks and the settle-pending-payments schedule at this project — at cutover
+- [ ] Success sound (src/assets/success.mp3) — the archive held an empty file; confirm it plays or get the original
+
+## Reader fixes — December 16
+- [x] Reader no longer drops to page 1 when the document rebuilds (resume, network retry, downloaded-copy switch) — reproduced on the old code and verified fixed in the browser on a 60-page PDF
+- [x] Loop revision keeps the range's page images while they fit in memory; "back to start" no longer falls to page 1 when the range is not measurable — 8 new tests
+- [ ] Confirm on the user's Android phone that the page-50 reset and loop flicker are gone — waits on: a new APK build (needs GitHub connected to this project) and the user's device
+- [ ] Deliver these fixes to GitHub main and backport to the Android release branch — waits on: GitHub connection in this project
+
+## No-blink reader and Visual adjustments — December 16
+- [x] Watch the blinking video (31 s, Android, 2450-page dark PDF): on open the screen flips cream → dark → white boxes → dark → all white → pages; while scrolling fast every page arriving shows as a white box on the dark page
+- [ ] Commit after every batch of edits that builds (runs were cut off twice by empty credits), and deliver each commit to GitHub (owner's standing instruction, repeated three times)
+- [ ] Reproduce the blinking in the test browser and measure it (dark PDF: open, scroll, zoom, rotate, return to app)
+- [ ] Pages never go blank or white while they repaint (zoom, rotation, keyboard, return to app); unpainted pages take the page's own colour
+- [ ] Returning to the app, a refreshed sign-in or a rebuilt document no longer flashes or loses the page
+- [ ] Visual adjustments panel (brightness, contrast, invert, grayscale, zoom, reset, remembered) with its toolbar button
+- [ ] Tests for the new rules, browser check, commit
+- [ ] Deliver the committed fixes to GitHub (MrAnujBabu/Navinbharat) with the project's mirror tool — waits on: the owner connecting GitHub API again (lost each time the project moved workspace on Dec 16)
+- [ ] Backport to the Android release branch and start a new APK build (v1.2.44) — after the GitHub delivery
+
+## Carried over from the previous project
 
 ## Autoscroll Sheet — portrait/landscape and reset
 - [x] Add one-click complete reset, keyboard-safe sheet and authoritative PDF totals; all 114 web tests and 33 exact Android-source tests passed, including 10000-page reverse revision and 300000-page validation. Browser portrait and landscape 25–50 revision and both Reset buttons passed; preview build OK.

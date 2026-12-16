@@ -1,3 +1,4 @@
+import { readPageLayout } from "@/lib/reader/pageLayout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePortalHost } from "../../hooks/usePortalHost";
@@ -137,6 +138,11 @@ export default function PageIndicatorPill({
     // timestamp and silently skips the next real measures (stale page rects).
     if (!force && now - measuredAt.current < 500 && pagesRef.current.length) return;
     measuredAt.current = now;
+    const computed = readPageLayout(el);
+    if (computed) {
+      pagesRef.current = computed.map((box) => ({ page: box.page, top: box.top, bottom: box.top + box.height }));
+      return;
+    }
     const rootTop = el.getBoundingClientRect().top - el.scrollTop;
     pagesRef.current = Array.from(
       el.querySelectorAll<HTMLElement>("[data-page]")

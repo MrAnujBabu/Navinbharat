@@ -261,8 +261,7 @@ export default function NotionPageRenderer({ url, title, onClose, onReady, onDoc
       const { supabase } = await import("@/lib/db");
       const { data } = await supabase.auth.getSession();
       const token = data?.session?.access_token;
-      const anonKey = (import.meta as unknown as { env?: Record<string, string> }).env
-        ?.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+      const { BACKEND_PUBLISHABLE_KEY: anonKey } = await import("@/lib/backend/config");
       const headers: Record<string, string> = {};
       if (anonKey) headers.apikey = anonKey;
       if (token) headers.Authorization = `Bearer ${token}`;

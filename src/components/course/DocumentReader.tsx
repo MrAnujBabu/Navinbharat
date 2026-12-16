@@ -350,7 +350,7 @@ const DocumentReader = memo(
       // Let the 100% state paint briefly instead of making the document appear
       // while the bar is visibly incomplete.
       if (skeletonTimerRef.current) clearTimeout(skeletonTimerRef.current);
-      skeletonTimerRef.current = setTimeout(() => setShowSkeleton(false), 220);
+      setShowSkeleton(false);
     }, [errorMsg, updateHealth]);
 
     /** Called on `pdf-first-byte`: only resets the stuck-load error timer.
@@ -639,7 +639,7 @@ const DocumentReader = memo(
             "absolute top-0 left-0 right-0 z-40 bg-card/95 backdrop-blur border-b",
             "flex items-center gap-2 px-3 py-3 shadow-sm safe-area-top",
             "transition-transform duration-300 ease-out will-change-transform",
-            chromeVisible ? "translate-y-0 pointer-events-auto" : "-translate-y-full pointer-events-none"
+            chromeVisible && !showSkeleton ? "translate-y-0 pointer-events-auto" : "-translate-y-full pointer-events-none"
           )}
         >
 

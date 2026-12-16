@@ -1,3 +1,4 @@
+import { BACKEND_PUBLISHABLE_KEY } from "@/lib/backend/config";
 import { useCallback, useState } from "react";
 import { useNavigate } from "@/lib/router-compat";
 import { toast } from "sonner";
@@ -46,7 +47,7 @@ export default function AdminPaymentsHealth() {
         method: "GET",
         headers: {
           Authorization: `Bearer ${token}`,
-          apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string,
+          apikey: BACKEND_PUBLISHABLE_KEY,
         },
       });
       const json = await res.json().catch(() => null);

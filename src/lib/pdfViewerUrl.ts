@@ -3,7 +3,7 @@
 /** Self-hosted PDF.js viewer (same-origin) so we can drive scroll programmatically. */
 const PDFJS_VIEWER = "/pdfjs/web/viewer.html";
 
-import { supabaseFunctionsUrl } from "@/integrations/supabase/runtime";
+import { supabaseFunctionsUrl } from "@/lib/backend/runtime";
 // Use the canonical /functions/v1 path on the PRIMARY Supabase domain rather
 // than the custom `*.functions.supabase.co` subdomain. Every working request in
 // the app (REST, RPC, auth) already hits `<ref>.supabase.co` successfully; the

@@ -1,5 +1,7 @@
 import {
+  createContext,
   forwardRef,
+  useContext,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -8,8 +10,10 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { Document, Page, pdfjs } from "react-pdf";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { createBlobRangeTransport } from "../../lib/reader/blobRangeTransport";
 import { ExternalLink } from "lucide-react";
 import ReaderProgress from "../course/ReaderProgress";
 
@@ -109,9 +113,9 @@ const PDF_OPTIONS = {
   // Keep pdf.js incremental auto-fetch enabled. Range chunks remain small and
   // only visible canvases mount, while unusual exported PDFs (notably Sheets)
   // can still fetch the cross-reference objects needed to finish parsing.
-  disableAutoFetch: false,
-  disableStream: false,
-  rangeChunkSize: 1 << 16, // 64 KB range requests
+  disableAutoFetch: true,
+  disableStream: true,
+  rangeChunkSize: 1 << 19, // targeted 512 KB ranges, no whole-file background download
   // Silence "Cannot load system font: TimesNewRomanPSMT" warnings emitted by
   // the pdf.js worker. The worker reads verbosity from the loader params; the
   // earlier `pdfjs.verbosity = 0` on the main thread had no effect inside the
@@ -156,6 +160,19 @@ const PDF_OPTIONS_ARCHIVE = {
   rangeChunkSize: 1 << 19, // 512 KB range requests
 };
 
+/** Saved library files served slice by slice from a disk-backed Blob. */
+const PDF_OPTIONS_BLOB = {
+  cMapUrl: "/pdfjs/web/cmaps/",
+  cMapPacked: true,
+  standardFontDataUrl: "/pdfjs/web/standard_fonts/",
+  wasmUrl: "/pdfjs/wasm/",
+  disableAutoFetch: true,
+  disableStream: true,
+  rangeChunkSize: 1 << 20, // local reads are cheap: fewer, larger slices
+  verbosity: 0,
+  useSystemFonts: false,
+};
+
 const isAbortLike = (err: unknown): boolean => {
   const e = err as { name?: string; message?: string } | null | undefined;
   const text = `${e?.name || ""} ${e?.message || String(err || "")}`;
@@ -181,7 +198,11 @@ const isTransportDeath = (err: unknown): boolean => {
 
 
 import { computeFitPageWidth } from "../../lib/pdfFit";
-import { A4_RATIO, anchorScrollTop, averageLuminance, findReadingAnchor, slotRatio, toneFromLuminance, type ReadingAnchor, type SlotTone } from "../../lib/reader/pageSlots";
+import { A4_RATIO, anchorScrollTop, averageLuminance, findReadingAnchor, parseRgbCss, rgbCss, slotRatio, toneFromLuminance, voteSlotColor, type ColorVote, type ReadingAnchor, type Rgb, type SlotTone } from "../../lib/reader/pageSlots";
+import { buildSlotLayout, leadWindow, layoutPageBoxes, publishPageLayout, slotHeight, slotTop, visibleWindow, windowItems, type PageWindow } from "../../lib/reader/pageLayout";
+import { createWeightedCache, offscreenPixelBudget, type WeightedCache } from "../../lib/reader/bitmapCache";
+import { isRevisionRetained, REVISION_RETAIN_EVENT } from "../../lib/reader/revisionRange";
+import { BufferedPageCanvas, PageSlotContext, RepaintEpochContext, bitmapPixels, emptyBitmapStore, releaseBitmap, type PageBitmapStore, type PageSlotValue } from "./pdf/BufferedPageCanvas";
 export { computeFitPageWidth };
 import { measureContentBox, fitToContent, type ContentFit } from "../../lib/pdfContentBox";
 
@@ -191,10 +212,19 @@ export { isSheetsSource, isArchiveSource };
 
 
 
+interface ReaderSlots {
+  /** Images of pages that left the screen, handed back when they return. */
+  cache: WeightedCache<PageBitmapStore>;
+  onColor: (page: number, rgb: Rgb) => void;
+  onPageFailure: () => void;
+}
+const ReaderSlotsContext = createContext<ReaderSlots | null>(null);
+
 /**
- * A single page slot. The actual canvas is only mounted once the slot scrolls
- * near the viewport (IntersectionObserver) — this keeps memory flat on large
- * documents while autoscroll still works (placeholders preserve scroll height).
+ * A single page slot. Its box always has the real page's shape, shows the
+ * viewer colour and the page number until an image exists, and owns that
+ * image: react-pdf only supplies the drawing and the link layer on top, so a
+ * repaint, a width change or a document rebuild never blanks the page.
  */
 function LazyPage({
   pageNumber,
@@ -204,9 +234,11 @@ function LazyPage({
   onRendered,
   smartFit = false,
   releaseWhenDistant = false,
+  retainInRevision = true,
   pixelRatio,
   estimatedRatio,
   onRatio,
+  fixedHeight = false,
 }: {
   /** Height/width from the real PDF page size (document default until known). */
   estimatedRatio: number;
@@ -218,21 +250,63 @@ function LazyPage({
   onRendered: (page: number) => void;
   smartFit?: boolean;
   releaseWhenDistant?: boolean;
+  /** Keep this canvas while it sits inside an active revision range. */
+  retainInRevision?: boolean;
   /** Clamped canvas DPR — keeps bitmap bytes bounded while zoomed in. */
   pixelRatio?: number;
+  /** Virtualized list: the height comes only from the reader's computed layout. */
+  fixedHeight?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const slots = useContext(ReaderSlotsContext);
   const render = usePageSlotVisibility({
     pageNumber,
     elementRef: ref,
     rootRef,
     releaseWhenDistant,
+    retainInRevision,
     onVisible,
   });
   const [ownRatio, setOwnRatio] = useState<number | null>(null);
-  const pageRatio = ownRatio ?? estimatedRatio;
+  const pageRatio = fixedHeight ? estimatedRatio : ownRatio ?? estimatedRatio;
   const placeholderHeight = Math.round(width * pageRatio);
   const [fit, setFit] = useState<ContentFit | null>(null);
+
+  // The image this slot shows: taken back from the reader's cache when the page returns.
+  const [store] = useState<PageBitmapStore>(() => slots?.cache.take(pageNumber) ?? emptyBitmapStore());
+  const hostElRef = useRef<HTMLElement | null>(null);
+  const setHost = useCallback((node: HTMLDivElement | null) => {
+    hostElRef.current = node;
+    if (node && store.canvas && store.canvas.parentElement !== node) node.appendChild(store.canvas);
+  }, [store]);
+  useEffect(() => {
+    // Claim the image again if a previous cleanup of this same slot parked it.
+    const parked = slots?.cache.take(pageNumber);
+    if (parked && parked !== store) releaseBitmap(parked);
+    const host = hostElRef.current;
+    if (host && store.canvas && store.canvas.parentElement !== host) host.appendChild(store.canvas);
+    return () => {
+      if (!store.canvas) return;
+      store.canvas.remove();
+      if (slots) slots.cache.put(pageNumber, store, bitmapPixels(store));
+      else releaseBitmap(store);
+    };
+  }, [slots, store, pageNumber]);
+  // Released while distant (memory guard): the slot falls back to its colour and number.
+  useEffect(() => {
+    if (render || !releaseWhenDistant) return;
+    releaseBitmap(store);
+    ref.current?.removeAttribute("data-painted");
+  }, [render, store, releaseWhenDistant]);
+
+  const slotValue = useMemo<PageSlotValue>(() => ({
+    store,
+    slotRef: ref,
+    hostRef: hostElRef,
+    rootRef,
+    pageNumber,
+    onColor: slots?.onColor,
+  }), [store, rootRef, pageNumber, slots]);
 
   // Re-measure when the available width changes (rotation / pinch commit).
   useEffect(() => { setFit(null); }, [width, smartFit]);
@@ -264,25 +338,42 @@ function LazyPage({
     return <div ref={ref} data-page={pageNumber} data-blank="true" className="mx-auto mb-2 h-px w-full bg-border/40" />;
   }
 
+  const slotStyle = store.color ? ({ "--nb-slot-bg": store.color } as React.CSSProperties) : undefined;
+  const pageNode = (pageWidth: number) => (
+    <PageSlotContext.Provider value={slotValue}>
+      <Page
+        pageNumber={pageNumber}
+        width={pageWidth}
+        devicePixelRatio={pixelRatio}
+        className="nb-page-layer !max-w-full"
+        renderMode="custom"
+        customRenderer={BufferedPageCanvas}
+        onLoadSuccess={handlePageLoad}
+        onLoadError={slots?.onPageFailure}
+        onRenderError={slots?.onPageFailure}
+        onRenderSuccess={() => onRendered(pageNumber)}
+        renderAnnotationLayer
+        renderTextLayer={false}
+        loading=""
+        error=""
+      />
+    </PageSlotContext.Provider>
+  );
+
   if (fit) {
     return (
       <div
         ref={ref}
         data-page={pageNumber}
-        className="mx-auto overflow-hidden"
-        style={{ width: fit.cropWidth, height: fit.cropHeight }}
+        data-page-rendered="true"
+        data-painted={store.canvas ? "true" : undefined}
+        className="nb-page-slot relative mx-auto overflow-hidden"
+        style={{ ...slotStyle, width: fit.cropWidth, height: fit.cropHeight }}
       >
-        <div style={{ transform: `translate(${-fit.offsetX}px, ${-fit.offsetY}px)`, width: fit.renderWidth }}>
-          <Page
-            pageNumber={pageNumber}
-            width={fit.renderWidth}
-            devicePixelRatio={pixelRatio}
-            onLoadSuccess={handlePageLoad}
-            onRenderSuccess={() => onRendered(pageNumber)}
-            renderAnnotationLayer
-            renderTextLayer={false}
-          loading={<div style={{ width: fit.cropWidth, height: fit.cropHeight }} className="nb-slot-ph bg-neutral-100 dark:bg-neutral-900" />}
-          />
+        <span className="nb-slot-num" aria-hidden="true">{pageNumber}</span>
+        <div className="relative" style={{ transform: `translate(${-fit.offsetX}px, ${-fit.offsetY}px)`, width: fit.renderWidth, height: Math.round(fit.renderWidth * pageRatio) }}>
+          <div ref={setHost} className="nb-page-bitmap" />
+          {pageNode(fit.renderWidth)}
         </div>
       </div>
     );
@@ -293,24 +384,13 @@ function LazyPage({
       ref={ref}
       data-page={pageNumber}
       data-page-rendered={render ? "true" : "false"}
-      className="mx-auto flex w-full justify-start overflow-hidden"
-      style={{ maxWidth: width, minHeight: placeholderHeight }}
+      data-painted={store.canvas ? "true" : undefined}
+      className="nb-page-slot relative mx-auto w-full overflow-hidden"
+      style={{ ...slotStyle, maxWidth: width, height: placeholderHeight }}
     >
-      {render ? (
-        <Page
-          pageNumber={pageNumber}
-          width={width}
-          devicePixelRatio={pixelRatio}
-          className="!max-w-full overflow-hidden"
-          onLoadSuccess={handlePageLoad}
-          onRenderSuccess={() => onRendered(pageNumber)}
-          renderAnnotationLayer
-          renderTextLayer={false}
-            loading={<div style={{ width, height: placeholderHeight }} className="nb-slot-ph bg-neutral-100 dark:bg-neutral-900" />}
-        />
-      ) : (
-        <div style={{ width, height: placeholderHeight }} className="nb-slot-ph bg-neutral-100 dark:bg-neutral-900" />
-      )}
+      <span className="nb-slot-num" aria-hidden="true">{pageNumber}</span>
+      <div ref={setHost} className="nb-page-bitmap" />
+      {render ? pageNode(width) : null}
     </div>
   );
 }
@@ -344,19 +424,80 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     const [numPages, setNumPages] = useState(0);
     // Real page sizes: page 1 sets the default for every unrendered slot and a
     // background pass fills in mixed-size pages, so jumps land on the right page.
-    const [defaultRatio, setDefaultRatio] = useState(A4_RATIO);
+    const ratioKey = `nb-pdf-ratio:${url.slice(0, 200)}`;
+    const ratioKeyRef = useRef(ratioKey);
+    ratioKeyRef.current = ratioKey;
+    // Remembered from the last open so the first frame never lays slots out as A4 and then shrinks.
+    const [defaultRatio, setDefaultRatio] = useState(() => {
+      try { const v = Number(localStorage.getItem(ratioKey)); return v > 0.1 && v < 10 ? v : A4_RATIO; } catch { return A4_RATIO; }
+    });
     const [pageRatios, setPageRatios] = useState<number[]>([]);
     const knownRatiosRef = useRef<number[]>([]);
+    const ratioEstimateRef = useRef({ pageRatios, defaultRatio });
+    ratioEstimateRef.current = { pageRatios, defaultRatio };
+    const ratioFixesRef = useRef<Map<number, number>>(new Map());
+    const ratioFixFrameRef = useRef(0);
+    const virtualRef = useRef(false);
     const handleRatio = useCallback((page: number, ratio: number) => {
       knownRatiosRef.current[page - 1] = ratio;
+      if (!virtualRef.current) return;
+      // The computed layout must match the real page: correct a wrong estimate once it is known.
+      const estimate = slotRatio(ratioEstimateRef.current.pageRatios, page - 1, ratioEstimateRef.current.defaultRatio);
+      if (Math.abs(estimate - ratio) < 0.004) return;
+      ratioFixesRef.current.set(page - 1, ratio);
+      if (ratioFixFrameRef.current) return;
+      ratioFixFrameRef.current = requestAnimationFrame(() => {
+        ratioFixFrameRef.current = 0;
+        const fixes = Array.from(ratioFixesRef.current);
+        ratioFixesRef.current.clear();
+        setPageRatios((prev) => {
+          const next = prev.slice();
+          for (const [index, value] of fixes) next[index] = value;
+          return next;
+        });
+      });
     }, []);
+    useEffect(() => () => { if (ratioFixFrameRef.current) cancelAnimationFrame(ratioFixFrameRef.current); }, []);
     // Placeholder tone learned from rendered pages so dark slides never flash white.
     const toneKey = `nb-pdf-tone:${url.slice(0, 200)}`;
     const [slotTone, setSlotTone] = useState<SlotTone | null>(() => {
       try { const v = localStorage.getItem(toneKey); return v === "dark" || v === "light" ? v : null; } catch { return null; }
     });
     const toneSamplesRef = useRef(0);
+    // Most common page background of this document: what an unpainted page will most likely look like.
+    const docColorKey = `nb-pdf-bg:${url.slice(0, 200)}`;
+    const [docColor, setDocColor] = useState<string | null>(() => {
+      try { const v = localStorage.getItem(docColorKey); return parseRgbCss(v) ? v : null; } catch { return null; }
+    });
+    const colorVotesRef = useRef<{ votes: Map<string, ColorVote>; seen: Set<number>; url: string }>({ votes: new Map(), seen: new Set(), url });
+    const handleSlotColor = useCallback((page: number, rgb: Rgb) => {
+      const state = colorVotesRef.current;
+      const css = rgbCss(voteSlotColor(state.votes, state.seen, rgb, page));
+      setDocColor((prev) => {
+        if (prev === css) return prev;
+        try { localStorage.setItem(`nb-pdf-bg:${state.url.slice(0, 200)}`, css); } catch { /* storage full or blocked */ }
+        return css;
+      });
+    }, []);
+    // Images of pages that scrolled away, so coming back shows them at once.
+    const [bitmapCache] = useState(() =>
+      createWeightedCache<PageBitmapStore>(
+        offscreenPixelBudget(typeof navigator === "undefined" ? undefined : (navigator as unknown as { deviceMemory?: number }).deviceMemory),
+        releaseBitmap,
+      ));
+    useEffect(() => {
+      bitmapCache.clear();
+      colorVotesRef.current = { votes: new Map(), seen: new Set(), url };
+      try { const v = localStorage.getItem(`nb-pdf-bg:${url.slice(0, 200)}`); setDocColor(parseRgbCss(v) ? v : null); } catch { setDocColor(null); }
+      return () => bitmapCache.clear();
+    }, [url, bitmapCache]);
+    // Bumped on app resume: mounted pages repaint in place, keeping their image until the new one is ready.
+    const [repaintEpoch, setRepaintEpoch] = useState(0);
+    const lastResumeAtRef = useRef(0);
+    const resumeRebuiltRef = useRef(true);
     const [error, setError] = useState<string | null>(null);
+    const errorRef = useRef<string | null>(null);
+    errorRef.current = error;
     /** Set when the failure can only be resolved outside the app (Drive download disabled). */
     const [errorAction, setErrorAction] = useState<{ label: string; url: string; exclusive?: boolean } | null>(null);
     /**
@@ -413,12 +554,33 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
           setError(null);
           setProgress(null);
         }
+        lastResumeAtRef.current = Date.now();
+        // Images kept for off-screen pages may have been evicted with the surface.
+        bitmapCache.clear();
+        if (numPagesRef.current > 0 && !suspended && !errorRef.current) {
+          // The document is open: repaint its pages where they are instead of
+          // tearing the whole reader down (that blanked the screen and lost the page).
+          resumeRebuiltRef.current = false;
+          setRepaintEpoch((n) => n + 1);
+          addBreadcrumb("pdf", "resume:repaint", {});
+          return;
+        }
+        resumeRebuiltRef.current = true;
         setResumeEpoch((n) => n + 1);
         addBreadcrumb("pdf", "resume:remount", { suspended });
       };
       window.addEventListener("app:resumed", onResumed);
       return () => window.removeEventListener("app:resumed", onResumed);
-    }, [suspended]);
+    }, [suspended, bitmapCache]);
+    // A page that cannot load or draw shortly after a resume means the document's
+    // connection died in the background: rebuild it once, as before.
+    const handlePageFailure = useCallback(() => {
+      if (resumeRebuiltRef.current || Date.now() - lastResumeAtRef.current > 30_000) return;
+      resumeRebuiltRef.current = true;
+      setResumeEpoch((n) => n + 1);
+      addBreadcrumb("pdf", "resume:remount-after-page-failure", {});
+    }, []);
+    const readerSlots = useMemo<ReaderSlots>(() => ({ cache: bitmapCache, onColor: handleSlotColor, onPageFailure: handlePageFailure }), [bitmapCache, handleSlotColor, handlePageFailure]);
 
     // React-PDF performs its own worker requests, so it cannot rely on the
     // async module-level `?token=` cache being ready on the first render.
@@ -441,6 +603,8 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     }, []);
 
     const didJump = useRef(false);
+    const lastResetUrlRef = useRef<string | null>(null);
+    const loadedDocRef = useRef<string | null>(null);
     const sawFirstByte = useRef(false);
     const triedByteFallback = useRef(false);
     // Total file size in bytes, discovered by a 1-byte Range probe. Used so
@@ -456,7 +620,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     const transportRetryTimerRef = useRef<number | null>(null);
 
     const [retryNonce, setRetryNonce] = useState(0);
-    const { src, data, loading: resolving, error: resolveError } = useLocalPdfSource(url, retryNonce);
+    const { src, data, blob: sourceBlob, loading: resolving, error: resolveError } = useLocalPdfSource(url, retryNonce);
 
     /**
      * Safety net: any terminal error on a Drive-backed source falls back to the
@@ -669,6 +833,8 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     const zoomRef = useRef(zoom);
     zoomRef.current = zoom;
     const numPagesRef = useRef(0);
+    /** Computed slot position for jumps (virtualized list); null when pages are measured in the DOM. */
+    const jumpBoxRef = useRef<(index: number) => { top: number; height: number } | null>(() => null);
     const textCacheRef = useRef<Map<number, string>>(new Map());
 
     /** Re-read the committed surface instead of trusting an earlier viewport
@@ -728,6 +894,14 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         const root = scrollRef.current;
         if (!root) return;
         const target = Math.max(1, Math.min(numPagesRef.current || page, page));
+        const box = jumpBoxRef.current(target - 1);
+        if (box) {
+          const top = Math.max(0, box.top - 8);
+          // A long smooth scroll would drag every page in between through the renderer.
+          const far = Math.abs(top - root.scrollTop) > root.clientHeight * 3;
+          root.scrollTo({ top, behavior: far ? "auto" : "smooth" });
+          return;
+        }
         const node = root.querySelector<HTMLElement>(`[data-page="${target}"]`);
         if (node) root.scrollTo({ top: Math.max(0, node.offsetTop - 8), behavior: "smooth" });
         else if (numPagesRef.current > 0) {
@@ -772,26 +946,103 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     // page after rotation. Track page + fraction at the top edge and restore it
     // when the width changes (zoom keeps its own focal anchoring).
     const readingAnchorRef = useRef<ReadingAnchor | null>(null);
+    // Last real reading position, kept while the document itself reloads (app
+    // resume, network retry, switch to the downloaded copy). Those reloads
+    // empty the scroller for a moment, which used to leave the reader on page 1.
+    const reloadAnchorRef = useRef<ReadingAnchor | null>(null);
+    const pendingReloadAnchorRef = useRef<ReadingAnchor | null>(null);
+    const [loadEpoch, setLoadEpoch] = useState(0);
+    // ── Virtualized page list ───────────────────────────────────────────────
+    // Every page's position is computed from its real shape, so only the pages
+    // near the viewport need to exist in the DOM (Sheets exports crop each page
+    // to its content, so their heights are not known up front: they stay as-is).
+    const virtual = !isSheetsSource(url);
+    virtualRef.current = virtual;
+    const layout = useMemo(
+      () => buildSlotLayout(virtual ? numPages : 0, (i) => Math.round(renderWidth * slotRatio(pageRatios, i, defaultRatio))),
+      [virtual, numPages, renderWidth, pageRatios, defaultRatio],
+    );
+    const layoutRef = useRef(layout);
+    layoutRef.current = layout;
+    const wrapperTop = useCallback(() => pagesWrapperRef.current?.offsetTop ?? 0, []);
+    const [pageWindow, setPageWindow] = useState<PageWindow>({ start: 0, end: 3 });
+    const [retainedWindow, setRetainedWindow] = useState<PageWindow | null>(null);
+    const lastScrollRef = useRef({ y: 0, at: 0 });
+    const updateWindow = useCallback(() => {
+      const el = scrollRef.current;
+      const current = layoutRef.current;
+      if (!el || !current.count) return;
+      const y = el.scrollTop - wrapperTop();
+      const now = performance.now();
+      const last = lastScrollRef.current;
+      // Distance covered since the previous scroll event: how far ahead the next frames will land.
+      const delta = now - last.at < 120 ? y - last.y : 0;
+      lastScrollRef.current = { y, at: now };
+      const base = visibleWindow(current, y, el.clientHeight, Math.max(600, el.clientHeight), 2);
+      const next = leadWindow(current, base, y, el.clientHeight, Math.max(-16000, Math.min(16000, delta * 3)));
+      setPageWindow((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
+    }, [wrapperTop]);
+    useLayoutEffect(() => { updateWindow(); }, [layout, surfaceEl, updateWindow]);
+    useEffect(() => {
+      const el = surfaceEl;
+      if (!el) return;
+      // Pages inside a running revision range stay mounted so their images survive every round.
+      const readRetained = () => {
+        const match = /^(\d+)-(\d+)$/.exec(el.dataset.revisionRetain ?? "");
+        setRetainedWindow(match ? { start: Number(match[1]) - 1, end: Number(match[2]) - 1 } : null);
+      };
+      readRetained();
+      // A fling can cross several page slots in a frame. Commit the new window
+      // before the browser paints, so the viewport never lands in a bare spacer.
+      const onScrollWindow = () => flushSync(updateWindow);
+      el.addEventListener("scroll", onScrollWindow, { passive: true });
+      el.addEventListener(REVISION_RETAIN_EVENT, readRetained);
+      window.addEventListener("resize", updateWindow);
+      return () => {
+        el.removeEventListener("scroll", onScrollWindow);
+        el.removeEventListener(REVISION_RETAIN_EVENT, readRetained);
+        window.removeEventListener("resize", updateWindow);
+      };
+    }, [surfaceEl, updateWindow]);
+    useEffect(() => {
+      const el = surfaceEl;
+      if (!el || !layout.count) return;
+      publishPageLayout(el, () => layoutPageBoxes(layoutRef.current, wrapperTop()));
+      return () => publishPageLayout(el, null);
+    }, [surfaceEl, layout.count, wrapperTop]);
+    const listItems = useMemo(
+      () => (layout.count ? windowItems(layout, retainedWindow && zoom <= 1.5 ? [pageWindow, retainedWindow] : [pageWindow]) : null),
+      [layout, pageWindow, retainedWindow, zoom],
+    );
+
     const slotBoxAt = useCallback((index: number) => {
       const el = scrollRef.current;
+      const current = layoutRef.current;
+      if (current.count) {
+        if (!el || index < 0 || index >= current.count) return null;
+        return { top: wrapperTop() + slotTop(current, index), height: slotHeight(current, index) };
+      }
       const child = pagesWrapperRef.current?.children[index] as HTMLElement | undefined;
       if (!el || !child) return null;
       const rect = child.getBoundingClientRect();
       return { top: rect.top - el.getBoundingClientRect().top + el.scrollTop, height: rect.height };
-    }, []);
+    }, [wrapperTop]);
     useEffect(() => {
       const el = surfaceEl;
       if (!el) return;
       let raf = 0;
       const track = () => {
         raf = 0;
-        const count = pagesWrapperRef.current?.children.length ?? 0;
-        readingAnchorRef.current = findReadingAnchor(count, slotBoxAt, el.scrollTop);
+        const count = layoutRef.current.count || (pagesWrapperRef.current?.children.length ?? 0);
+        const anchor = findReadingAnchor(count, slotBoxAt, el.scrollTop);
+        readingAnchorRef.current = anchor;
+        if (anchor && !pendingReloadAnchorRef.current) reloadAnchorRef.current = anchor;
       };
       const onScroll = () => { if (!raf) raf = requestAnimationFrame(track); };
       el.addEventListener("scroll", onScroll, { passive: true });
       return () => { el.removeEventListener("scroll", onScroll); if (raf) cancelAnimationFrame(raf); };
     }, [surfaceEl, slotBoxAt]);
+    jumpBoxRef.current = (index) => (layoutRef.current.count ? slotBoxAt(index) : null);
     const lastLayoutRef = useRef({ width: renderWidth, zoom });
     useLayoutEffect(() => {
       const prev = lastLayoutRef.current;
@@ -809,6 +1060,18 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       // Canvases re-rasterise a frame later; pin the same page once more.
       requestAnimationFrame(restore);
     }, [renderWidth, zoom, slotBoxAt]);
+    // A corrected page size above the reader moves everything below it: stay on the same page.
+    const lastRatiosRef = useRef({ pageRatios, defaultRatio });
+    useLayoutEffect(() => {
+      const prev = lastRatiosRef.current;
+      lastRatiosRef.current = { pageRatios, defaultRatio };
+      if (prev.pageRatios === pageRatios && prev.defaultRatio === defaultRatio) return;
+      const anchor = readingAnchorRef.current;
+      const el = scrollRef.current;
+      if (!anchor || !el || pendingReloadAnchorRef.current) return;
+      const top = anchorScrollTop(anchor, slotBoxAt(anchor.index));
+      if (top != null && Math.abs(el.scrollTop - top) > 1) el.scrollTop = top;
+    }, [pageRatios, defaultRatio, slotBoxAt]);
 
 
     // ── Zoom memory guard (crash-shield) ────────────────────────────────────
@@ -901,6 +1164,10 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         copy.set(source);
         return { data: copy };
       }
+      if (sourceBlob) {
+        // A fresh transport per mount: the previous one is aborted with its document.
+        return { range: createBlobRangeTransport(pdfjs.PDFDataRangeTransport as never, sourceBlob) as never };
+      }
       if (src) {
         return accessToken && /\/functions\/v1\/pdf-proxy(?:\?|$)/i.test(src)
           ? { url: src, httpHeaders: { Authorization: `Bearer ${accessToken}` } }
@@ -914,7 +1181,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       // postMessage threw `DataCloneError: ArrayBuffer ... is already
       // detached`. Recomputing allocates a fresh copy per mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- resumeEpoch/retryNonce are intentional memo busters: a retry or resume must rebuild the source even though the URL is unchanged.
-    }, [src, data, fallbackData, resumeEpoch, retryNonce, accessToken]);
+    }, [src, data, sourceBlob, fallbackData, resumeEpoch, retryNonce, accessToken]);
 
     useEffect(() => {
       traceReader(route, "loading", "fast-reader-source", {
@@ -938,18 +1205,54 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       archiveStallRetriesRef.current = 0;
       fallbackAbortRef.current?.abort();
       fallbackAbortRef.current = null;
-      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      const sameDocument = lastResetUrlRef.current === url;
+      lastResetUrlRef.current = url;
+      if (sameDocument && reloadAnchorRef.current) {
+        // Same document coming back (retry / fresh local copy): return to where the reader was.
+        pendingReloadAnchorRef.current = reloadAnchorRef.current;
+      } else {
+        reloadAnchorRef.current = null;
+        pendingReloadAnchorRef.current = null;
+        if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      }
       transportRetriesRef.current = 0;
       archiveStallRetriesRef.current = 0;
       if (transportRetryTimerRef.current) {
         window.clearTimeout(transportRetryTimerRef.current);
         transportRetryTimerRef.current = null;
       }
-    }, [src, data]);
+    }, [src, data, sourceBlob]);
 
     useEffect(() => () => {
       fallbackAbortRef.current?.abort();
     }, []);
+
+    // <Document> is rebuilt on resume, retry and the switch to downloaded bytes.
+    useEffect(() => {
+      if (reloadAnchorRef.current) pendingReloadAnchorRef.current = reloadAnchorRef.current;
+    }, [resumeEpoch, retryNonce, fallbackData]);
+    useLayoutEffect(() => {
+      const anchor = pendingReloadAnchorRef.current;
+      const el = scrollRef.current;
+      if (!loadEpoch || !anchor || !el || !numPages) return;
+      let tries = 0;
+      let timer = 0;
+      const restore = () => {
+        const top = anchorScrollTop(anchor, slotBoxAt(anchor.index));
+        if (top != null && el.scrollHeight - el.clientHeight >= top - 1) {
+          el.scrollTop = top;
+          didJump.current = true;
+          readingAnchorRef.current = anchor;
+          reloadAnchorRef.current = anchor;
+          pendingReloadAnchorRef.current = null;
+          return;
+        }
+        if (++tries < 20) timer = window.setTimeout(restore, 50);
+        else pendingReloadAnchorRef.current = null;
+      };
+      restore();
+      return () => window.clearTimeout(timer);
+    }, [loadEpoch, numPages, slotBoxAt]);
 
     const friendlyPdfError = useCallback(
       (err: unknown): string => friendlyPdfErrorMessage(err, src),
@@ -1301,10 +1604,17 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       try {
         const first = await ratioOf(1);
         if (run !== sizeRunRef.current) return;
-        if (first) setDefaultRatio(first);
+        if (first) {
+          setDefaultRatio(first);
+          try { localStorage.setItem(ratioKeyRef.current, String(first)); } catch { /* storage full or blocked */ }
+        }
         const ratios: number[] = first ? [first] : [];
         let mixed = false;
-        for (let page = 2; page <= n; page++) {
+        // Large documents: size just the first page; mounted pages publish their
+        // own ratios on demand. Walking 2450 page trees can fetch the entire
+        // remote file and delay the image the reader actually needs.
+        const measureCount = n > 100 ? 1 : n;
+        for (let page = 2; page <= measureCount; page++) {
           const r = await ratioOf(page);
           if (run !== sizeRunRef.current) return;
           if (r) { ratios[page - 1] = r; if (first && Math.abs(r - first) > 0.01) mixed = true; }
@@ -1334,8 +1644,14 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         setError(null);
         setProgress(null);
         setNumPages(n);
-        knownRatiosRef.current = [];
-        setPageRatios([]);
+        // A reload of the same document keeps its measured page sizes, so heights do not jump.
+        const docIdentity = `${url}|${n}`;
+        if (loadedDocRef.current !== docIdentity) {
+          loadedDocRef.current = docIdentity;
+          knownRatiosRef.current = [];
+          setPageRatios([]);
+        }
+        setLoadEpoch((value) => value + 1);
         void measurePageSizes(doc as unknown as SizedPdfDoc, n);
 
         archiveStallRetriesRef.current = 0;
@@ -1346,7 +1662,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         // Page canvas reports onRenderSuccess, but advance to a finishing stage.
         emitPdfLifecycle("pdf-progress", readerId, { percent: 92, phase: "rendering", measured: false });
       },
-      [onFirstByte, readerId, route]
+      [onFirstByte, readerId, route, url, measurePageSizes]
     );
 
     const sampleTone = useCallback((page: number) => {
@@ -1371,6 +1687,12 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     const handleRendered = useCallback((page: number) => {
       sampleTone(page);
       if (readyFiredRef.current) return;
+      const root = scrollRef.current;
+      const node = root?.querySelector<HTMLElement>(`[data-page="${page}"]`);
+      if (root && node) {
+        const a = node.getBoundingClientRect(), b = root.getBoundingClientRect();
+        if (a.bottom <= b.top || a.top >= b.bottom || a.right <= b.left || a.left >= b.right) return;
+      }
       readyFiredRef.current = true;
       traceReader(route, "ready", "first-page-rendered", { page, pages: numPages });
       try {
@@ -1535,9 +1857,13 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       const root = scrollRef.current;
       if (!root) return;
       const t = window.setTimeout(() => {
-        const el = root.querySelector<HTMLElement>(`[data-page="${initialPage}"]`);
-        if (el) {
-          root.scrollTo({ top: el.offsetTop - 8 });
+        // A restored reading position wins over the page saved when the reader opened.
+        if (didJump.current) return;
+        const box = jumpBoxRef.current(initialPage - 1);
+        const el = box ? null : root.querySelector<HTMLElement>(`[data-page="${initialPage}"]`);
+        const top = box ? box.top - 8 : el ? el.offsetTop - 8 : null;
+        if (top != null) {
+          root.scrollTo({ top: Math.max(0, top) });
           didJump.current = true;
         }
       }, 150);
@@ -1702,7 +2028,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
           zoom > 1 ? "overflow-x-auto" : "overflow-x-hidden"
         )}
         onClick={onSurfaceTap}
-        style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y pinch-zoom", overflowAnchor: "none" }}
+        style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y pinch-zoom", overflowAnchor: "none", ...(docColor ? ({ "--nb-doc-bg": docColor } as React.CSSProperties) : null) }}
       >
         {/* No in-surface load strip: the blocking `ReaderProgress` overlay
             already shows spinner + percent + bar, and this sticky 1px bar
@@ -1727,7 +2053,9 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
             onLoadError={onLoadError}
             onLoadProgress={onLoadProgress}
             options={
-              fallbackData ||
+              sourceBlob && !fallbackData && !data
+                ? PDF_OPTIONS_BLOB
+                : fallbackData ||
               data ||
               /^(blob:|data:)/i.test(src || "") ||
               // Drive pdf-proxy streams `Accept-Ranges: none` — using the
@@ -1744,7 +2072,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
                   : PDF_OPTIONS
             }
             loading={
-              <div className="absolute inset-0 h-full w-full bg-neutral-100 motion-safe:animate-[fade-in_180ms_ease-out_120ms_both] dark:bg-neutral-900">
+              <div className="absolute inset-0 h-full w-full">
                 {showLoadingOverlay && <ReaderProgress visible title={title} variant="pdf" />}
               </div>
             }
@@ -1781,22 +2109,44 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
                 marginRight: "auto",
               }}
             >
-              {!error &&
-                Array.from({ length: numPages }, (_, i) => (
-                  <LazyPage
-                    key={i + 1}
-                    pageNumber={i + 1}
-                    width={renderWidth}
-                    rootRef={scrollRef}
-                    onVisible={handleVisible}
-                    onRendered={handleRendered}
-                    smartFit={isSheetsSource(url)}
-                    releaseWhenDistant={releaseDistantPages}
-                    pixelRatio={pixelRatio}
-                    estimatedRatio={slotRatio(pageRatios, i, defaultRatio)}
-                    onRatio={handleRatio}
-                  />
-                ))}
+              <ReaderSlotsContext.Provider value={readerSlots}>
+                <RepaintEpochContext.Provider value={repaintEpoch}>
+                  {!error && (listItems
+                    ? listItems.map((item) =>
+                        item.kind === "gap" ? (
+                          <div key={item.key} aria-hidden="true" style={{ height: item.height }} />
+                        ) : (
+                          <LazyPage
+                            key={item.index + 1}
+                            pageNumber={item.index + 1}
+                            width={renderWidth}
+                            rootRef={scrollRef}
+                            onVisible={handleVisible}
+                            onRendered={handleRendered}
+                            pixelRatio={pixelRatio}
+                            estimatedRatio={slotRatio(pageRatios, item.index, defaultRatio)}
+                            onRatio={handleRatio}
+                            fixedHeight
+                          />
+                        ))
+                    : Array.from({ length: numPages }, (_, i) => (
+                        <LazyPage
+                          key={i + 1}
+                          pageNumber={i + 1}
+                          width={renderWidth}
+                          rootRef={scrollRef}
+                          onVisible={handleVisible}
+                          onRendered={handleRendered}
+                          smartFit={isSheetsSource(url)}
+                          releaseWhenDistant={releaseDistantPages}
+                          retainInRevision={zoom <= 1.5}
+                          pixelRatio={pixelRatio}
+                          estimatedRatio={slotRatio(pageRatios, i, defaultRatio)}
+                          onRatio={handleRatio}
+                        />
+                      )))}
+                </RepaintEpochContext.Provider>
+              </ReaderSlotsContext.Provider>
             </div>
           </Document>
         )}

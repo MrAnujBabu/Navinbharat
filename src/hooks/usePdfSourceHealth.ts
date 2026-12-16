@@ -26,7 +26,7 @@ import {
   renderablePdfUrl,
 } from "@/lib/pdfViewerUrl";
 import { getNaveenStorageViewId } from "@/lib/native/naveenStoragePdf";
-import { supabaseFunctionsUrl } from "@/integrations/supabase/runtime";
+import { supabaseFunctionsUrl } from "@/lib/backend/runtime";
 
 
 const CONCURRENCY = 6;

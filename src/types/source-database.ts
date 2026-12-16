@@ -1,5 +1,5 @@
 // Database types of the source project. Used until the same structure is loaded into Lovable Cloud
-// and src/integrations/supabase/types.ts is regenerated; then switch src/lib/db.ts back to it.
+// and the platform-generated types is regenerated; then switch src/lib/db.ts back to it.
 export type Json =
   | string
   | number

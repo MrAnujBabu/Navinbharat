@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { measureRevisionPages, revisionScrollBounds, revisionDwell, type RevisionRange } from "../lib/reader/revisionRange";
+import { measureRevisionPages, publishRevisionRetention, revisionScrollBounds, revisionDwell, type RevisionRange } from "../lib/reader/revisionRange";
+import { revisionRangeFitsMemory } from "../lib/pdfCanvasBudget";
 import { safeGet, safeSet, safeRemove } from "../lib/storage";
 import {
   DEFAULT_DWELL,
@@ -84,6 +85,11 @@ export interface AutoScrollOptions {
  * - For same-origin scrollers we increment scrollTop on rAF.
  * - For cross-origin iframes we send periodic ArrowDown keydown events (best-effort).
  */
+/** Memory check for keeping a whole revision range's canvases on this scroller. */
+const retainFits = (el: HTMLElement) => (rangeHeightPx: number) =>
+  revisionRangeFitsMemory(rangeHeightPx, el.clientWidth, window.devicePixelRatio || 1, (navigator as unknown as { deviceMemory?: number }).deviceMemory);
+const releaseRetention = (el: HTMLElement) => publishRevisionRetention(el, null, [], () => false);
+
 export function useAutoScroll({ targetRef, iframeRef, docKey, surfaceKey }: AutoScrollOptions) {
   const [active, setActive] = useState(false);
   const [revisionRange, setRevisionRangeState] = useState<RevisionRange | null>(() => {
@@ -99,6 +105,14 @@ export function useAutoScroll({ targetRef, iframeRef, docKey, surfaceKey }: Auto
     if (docKey) safeSet(`nb_revision_range:${docKey}`, JSON.stringify(range));
     postToBridge(iframeRef?.current, { type: ToBridge.revisionRange, range });
   }, [docKey, iframeRef]);
+  // Canvases of the revision range are retained only while autoscroll is running on it.
+  useEffect(() => {
+    const el = targetRef?.current ?? null;
+    if (!el) return;
+    if (active && revisionRange) publishRevisionRetention(el, revisionRange, measureRevisionPages(el), retainFits(el));
+    else releaseRetention(el);
+    return () => releaseRetention(el);
+  }, [active, revisionRange, targetRef, surfaceKey]);
   const [speed, _setSpeed] = useState<number>(() => {
     const perDoc = docKey ? safeGet(perDocSpeedKey(docKey)) : "";
     const s = parseFloat(perDoc || safeGet(SPEED_KEY) || "");
@@ -409,7 +423,8 @@ export function useAutoScroll({ targetRef, iframeRef, docKey, surfaceKey }: Auto
       const prev = el.style.scrollBehavior;
       el.style.scrollBehavior = "auto";
       const bounds = revisionScrollBounds(revisionRangeRef.current, measureRevisionPages(el), el.clientHeight, el.scrollHeight - el.clientHeight);
-      el.scrollTop = bounds?.min ?? 0;
+      // Range pages not measurable right now (document reloading): stay put instead of dropping to page 1.
+      if (bounds) el.scrollTop = bounds.min;
       posRef.current = el.scrollTop;
       if (smoothElRef.current) smoothElRef.current.style.transform = "translate3d(0, 0, 0)";
       // Restore only when the engine isn't currently owning the property.
@@ -547,6 +562,8 @@ export function useAutoScroll({ targetRef, iframeRef, docKey, surfaceKey }: Auto
       const measurePages = () => {
         pageTops = measureRevisionPages(el);
         targetsKey = "";
+        // Loop rounds revisit the same pages: keep their canvases while the range fits in memory.
+        publishRevisionRetention(el, revisionRangeRef.current, pageTops, retainFits(el));
       };
       const currentTargets = (cfg: DwellSettings) => {
         const key = `${el.clientHeight}|${cfg.a4}|${cfg.parity}|${cfg.pages.join(",")}|${pageTops.length}`;

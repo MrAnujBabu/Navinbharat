@@ -1,7 +1,7 @@
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { requestPdfViaNativeHttp } from "../nativePdfHttp";
 import { supabase } from "@/lib/db";
-import { supabaseFunctionsUrl, supabaseRuntimeKey } from "@/integrations/supabase/runtime";
+import { supabaseFunctionsUrl, supabaseRuntimeKey } from "@/lib/backend/runtime";
 
 // The storage site moved: storage-naveenbharat-recording.vercel.app now
 // 307-redirects to jsrstudy.vercel.app. Both hosts carry the same view ids.

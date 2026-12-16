@@ -1,4 +1,6 @@
 // Minimal Deno compatibility for backend functions ported from the source project.
+import { BACKEND_URL, BACKEND_PUBLISHABLE_KEY } from "@/lib/backend/config";
+
 type Handler = (req: Request) => Response | Promise<Response>;
 
 type PublicBuildConfig = {
@@ -19,11 +21,13 @@ const env = {
     const v = process.env[key];
     if (v !== undefined && v !== "") return v;
     // Only public configuration has VITE fallbacks; private keys never do.
-    if (key === "SUPABASE_URL") return process.env["VITE_SUPABASE_URL"] || publicSupabaseFallback(key, import.meta.env);
+    if (key === "SUPABASE_URL") return process.env["VITE_SUPABASE_URL"] || publicSupabaseFallback(key, import.meta.env) || BACKEND_URL;
+    // SUPABASE_* secret names are reserved on this platform, so the existing backend's private key is stored under EXTERNAL_*.
+    if (key === "SUPABASE_SERVICE_ROLE_KEY") return process.env["EXTERNAL_SUPABASE_SERVICE_ROLE_KEY"] || undefined;
     if (key === "SUPABASE_ANON_KEY" || key === "SUPABASE_PUBLISHABLE_KEY") {
       return process.env["SUPABASE_ANON_KEY"] || process.env["SUPABASE_PUBLISHABLE_KEY"] ||
         process.env["VITE_SUPABASE_PUBLISHABLE_KEY"] || process.env["VITE_SUPABASE_ANON_KEY"] ||
-        publicSupabaseFallback(key, import.meta.env);
+        publicSupabaseFallback(key, import.meta.env) || BACKEND_PUBLISHABLE_KEY;
     }
     return undefined;
   },

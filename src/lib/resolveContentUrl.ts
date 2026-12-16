@@ -1,6 +1,6 @@
 import { invokeFunction } from "@/lib/invokeFunction";
 import { supabase } from "@/lib/db";
-import { supabaseRuntimeUrl } from "../integrations/supabase/runtime";
+import { supabaseRuntimeUrl } from "@/lib/backend/runtime";
 
 /**
  * The `content` bucket is a mixed bucket:

@@ -1,3 +1,4 @@
+import { BACKEND_URL, BACKEND_PUBLISHABLE_KEY } from "@/lib/backend/config";
 /**
  * Typed environment access. Centralises every `import.meta.env.*` read so a
  * missing key fails loudly in dev and is grep-able in one place.
@@ -33,8 +34,8 @@ export const env = {
   PROD: Boolean(raw.PROD),
   MODE: String(raw.MODE ?? "production"),
 
-  SUPABASE_URL:             required("VITE_SUPABASE_URL"),
-  SUPABASE_PUBLISHABLE_KEY: required("VITE_SUPABASE_PUBLISHABLE_KEY"),
+  SUPABASE_URL:             optional("VITE_SUPABASE_URL") ?? BACKEND_URL,
+  SUPABASE_PUBLISHABLE_KEY: optional("VITE_SUPABASE_PUBLISHABLE_KEY") ?? BACKEND_PUBLISHABLE_KEY,
 
   SENTRY_DSN: optional("VITE_SENTRY_DSN"),
 } as const;
