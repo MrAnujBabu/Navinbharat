@@ -33,6 +33,8 @@ interface Props {
   showPageChip?: boolean;
   /** Dock the autoscroll control into the reader header instead of floating it. */
   autoScrollAnchorEl?: HTMLElement | null;
+  /** Lets the owning reader keep its chrome visible while settings are open. */
+  onSettingsOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -53,6 +55,7 @@ export default function ReaderOverlays({
   keyboardInset = 0,
   showPageChip = true,
   autoScrollAnchorEl,
+  onSettingsOpenChange,
 }: Props): JSX.Element {
   return (
     <>
@@ -65,6 +68,7 @@ export default function ReaderOverlays({
         docKey={docKey}
         anchorEl={autoScrollAnchorEl}
         surfaceKey={surfaceKey}
+        onSettingsOpenChange={onSettingsOpenChange}
       />
       {showPageChip && (
         <PageIndicatorPill key={`pill-${surfaceKey ?? 0}`} targetRef={targetRef} iframeRef={iframeRef} pinned={pinned} />

@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react";
 import { resolveEmbedUrl, isNaveenBharatStorage, isGithubStoragesCdn, isGoogleDrive, isGoogleDocs, isNotion, renderablePdfUrl, extractDriveFileId, googleDrivePdfProxyUrl, hasPdfPath } from "../../lib/pdfViewerUrl";
 import MarkdownViewer, { type MarkdownViewerHandle } from "./MarkdownViewer";
 import FastPdfReader, { type FastPdfReaderHandle } from "./FastPdfReader";
+import type { ReadingPosition } from "../../lib/reader/readingPosition";
 
 import { useOfflineResolvedUrl } from "../../hooks/useOfflineResolvedUrl";
 import { pushPlayerBusy } from "../../lib/playerBusy";
@@ -23,12 +24,18 @@ interface PdfViewerProps {
   onDownloaded?: (info: { title: string; url: string; filename: string }) => void;
   /** Page to restore on open (1-based). */
   initialPage?: number;
+  /** Exact saved page and offset; takes precedence over the legacy page-only value. */
+  initialPosition?: ReadingPosition | null;
   /** Notified when the most-visible page changes (1-based). */
   onPageChange?: (page: number) => void;
+  /** Saved page + offset, reported once per scroll frame. */
+  onPositionChange?: (position: ReadingPosition) => void;
   /** Fires once when scroll / iframe refs are mounted and queryable. */
   onReady?: () => void;
   /** Canvas reader zoom factor changed (1 = fit width). */
   onZoomChange?: (zoom: number) => void;
+  /** Extra scrollable space after the last page for floating reader controls. */
+  bottomControlsPadding?: number;
   /** Disable the nested loader when a parent shell renders progress. */
   showLoadingOverlay?: boolean;
   readerId?: string;
@@ -66,7 +73,7 @@ const mustUseIframe = (u: string) =>
 
 
 const PdfViewerInner = forwardRef<PdfViewerHandle, PdfViewerProps>(
-  ({ url: rawUrl, title, filename, chromeVisible = true, onSurfaceTap, onFirstByte, initialPage, onPageChange, onReady, onZoomChange, showLoadingOverlay = true, readerId }, ref) => {
+  ({ url: rawUrl, title, filename, chromeVisible = true, onSurfaceTap, onFirstByte, initialPage, initialPosition, onPageChange, onPositionChange, onReady, onZoomChange, bottomControlsPadding, showLoadingOverlay = true, readerId }, ref) => {
     // Screen protection removed here; only LessonView applies FLAG_SECURE for students.
     useEffect(() => pushPlayerBusy("document"), []);
 
@@ -320,9 +327,12 @@ const PdfViewerInner = forwardRef<PdfViewerHandle, PdfViewerProps>(
             onSurfaceTap={onSurfaceTap}
             onFirstByte={onFirstByte}
             initialPage={initialPage}
+            initialPosition={initialPosition}
             onPageChange={onPageChange}
+            onPositionChange={onPositionChange}
             onReady={onReady}
             onZoomChange={onZoomChange}
+            bottomControlsPadding={bottomControlsPadding}
 
           />
         </div>

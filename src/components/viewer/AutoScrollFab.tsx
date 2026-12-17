@@ -5,7 +5,7 @@ import { ChevronsDown, ChevronsUp } from "lucide-react";
 import { tapHaptic, selectionHaptic } from "../../lib/native/haptics";
 import { lazyWithRetry } from "../../lib/lazyWithRetry";
 import { MAX_SPEED } from "./autoScrollLimits";
-import { parseRevisionRange } from "../../lib/reader/revisionRange";
+import { parseRevisionRange, validRevisionRange } from "../../lib/reader/revisionRange";
 import { resolveDocumentPageCount } from "../../lib/reader/documentPageCount";
 import { roundLabel } from "../../lib/reader/loopRounds";
 
@@ -20,6 +20,7 @@ import { FromBridge, isTrustedBridgeMessage } from "../../lib/reader/bridgeProto
 import { buildShuffleRoute, deckStats, forecastDue } from "../../lib/reader/fsrsScheduler";
 import { DEFAULT_SHUFFLE_PREFS, loadShufflePrefs, saveShufflePrefs, type ShufflePrefs } from "../../lib/reader/shufflePrefs";
 import { loadDeck, resetDeck } from "../../lib/reader/shuffleDeck";
+import { shouldShowAutoScrollFab } from "../../lib/reader/chromeVisibility";
 
 
 interface Props {
@@ -31,6 +32,8 @@ interface Props {
   bottomOffset?: number;
   /** Notified whenever autoscroll active state changes (so chrome can stay pinned). */
   onActiveChange?: (active: boolean) => void;
+  /** Notifies the owning reader when the settings sheet opens or closes. */
+  onSettingsOpenChange?: (open: boolean) => void;
   /** Allows parent chrome to hide the FAB without clipping it inside page containers. */
   visible?: boolean;
   /** Stable per-document id — enables per-doc speed + auto-resume via localStorage. */
@@ -52,7 +55,7 @@ export { MAX_SPEED };
  * - Long-press (≥280ms) → open speed picker (presets + fine slider, 0.01 step,
  *   floor 0.02x for ultra-slow reading)
  */
-export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84, onActiveChange, visible = true, docKey, anchorEl, surfaceKey }: Props): JSX.Element | null {
+export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84, onActiveChange, onSettingsOpenChange, visible = true, docKey, anchorEl, surfaceKey }: Props): JSX.Element | null {
   const host = usePortalHost();
   const {
     active,
@@ -77,6 +80,7 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
   // While looping the arrow follows the live leg (down, then back up).
   const showUp = looping ? loopDir < 0 : reverse;
   const [open, setOpen] = useState(false);
+  useEffect(() => { onSettingsOpenChange?.(open); }, [onSettingsOpenChange, open]);
   const [revisionFromText, setRevisionFromText] = useState(() => String(revisionRange?.from ?? ""));
   const [revisionToText, setRevisionToText] = useState(() => String(revisionRange?.to ?? ""));
   const [revisionError, setRevisionError] = useState("");
@@ -142,6 +146,29 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
   const resolvePageCount = (): number => {
     return resolveDocumentPageCount(targetRef?.current, bridgePages);
   };
+
+  // The page-range boxes always show the range of the document on screen.
+  useEffect(() => {
+    setRevisionFromText(String(revisionRange?.from ?? ""));
+    setRevisionToText(String(revisionRange?.to ?? ""));
+    setRevisionError("");
+  }, [docKey, revisionRange?.from, revisionRange?.to]);
+  // A saved range that ends past this document's last page cannot be scrolled: drop it.
+  // Only the document's own page count decides (never the handful of pages currently mounted).
+  useEffect(() => {
+    if (!revisionRange) return;
+    const el = targetRef?.current ?? null;
+    const check = () => {
+      const metadata = Number(el?.dataset.pdfPageCount);
+      const total = Number.isSafeInteger(metadata) && metadata > 0 ? metadata : bridgePages;
+      if (total > 0 && !validRevisionRange(revisionRange, total)) clearRevisionRange();
+    };
+    check();
+    if (!el) return;
+    const observer = new MutationObserver(check);
+    observer.observe(el, { attributes: true, attributeFilter: ["data-pdf-page-count"] });
+    return () => observer.disconnect();
+  }, [revisionRange, bridgePages, targetRef, surfaceKey, clearRevisionRange]);
 
 
   const [shuffleFromText, setShuffleFromText] = useState(() => String(dwell?.shuffleFrom || ""));
@@ -225,13 +252,8 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
 
 
 
-  // While autoscroll is running, auto-hide the FAB after 2.5s of no user
-  // activity so the pulsing arrow doesn't sit on top of the content the user
-  // is trying to read. Any tap on the FAB or activity on the scrolled surface
-  // brings it back for another 2.5s. See mem://features/autoscroll-fab.
-  const [idleHidden, setIdleHidden] = useState(false);
-  const hideTimer = useRef<number | null>(null);
-  const effectiveVisible = (visible || active || open) && !(active && idleHidden);
+  // The running FAB is the only immediate Stop control; never auto-hide it.
+  const effectiveVisible = shouldShowAutoScrollFab(visible, active, open);
   useEffect(() => { onActiveChange?.(active); }, [active, onActiveChange]);
   useEffect(() => { if (!effectiveVisible) setOpen(false); }, [effectiveVisible]);
   const pressTimer = useRef<number | null>(null);
@@ -240,57 +262,6 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
   const startPos = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => () => { if (pressTimer.current) window.clearTimeout(pressTimer.current); }, []);
-
-  // Auto-hide-while-active controller.
-  const armHide = (delay = 2500) => {
-    if (hideTimer.current) window.clearTimeout(hideTimer.current);
-    hideTimer.current = window.setTimeout(() => setIdleHidden(true), delay);
-  };
-  const kickShow = () => {
-    setIdleHidden(false);
-    if (hideTimer.current) window.clearTimeout(hideTimer.current);
-    if (active && !open) armHide();
-  };
-
-  // Start/stop the auto-hide timer with the active state and speed-picker.
-  useEffect(() => {
-    if (!active || open) {
-      setIdleHidden(false);
-      if (hideTimer.current) window.clearTimeout(hideTimer.current);
-      return;
-    }
-    armHide();
-    return () => { if (hideTimer.current) window.clearTimeout(hideTimer.current); };
-  }, [active, open, speed]);
-
-  // Listen for user activity on the scrolled surface (native el + pdf iframe)
-  // to reveal the FAB again while autoscroll keeps running.
-  useEffect(() => {
-    if (!active) return;
-    const el = targetRef?.current ?? null;
-    const onActivity = () => kickShow();
-    el?.addEventListener("pointerdown", onActivity, { passive: true });
-    el?.addEventListener("touchstart", onActivity, { passive: true });
-    // Window-level fallback so downloaded-PDF (iframe) taps and page-scroll
-    // taps also un-hide the FAB even when the ref points to <html>.
-    window.addEventListener("pointerdown", onActivity, { passive: true });
-    window.addEventListener("touchstart", onActivity, { passive: true });
-    window.addEventListener("wheel", onActivity, { passive: true });
-    const onMsg = (e: MessageEvent) => {
-      const d = e?.data;
-      if (d && typeof d === "object" && d.type === "nb-autoscroll-user-activity") kickShow();
-    };
-    window.addEventListener("message", onMsg);
-    return () => {
-      el?.removeEventListener("pointerdown", onActivity);
-      el?.removeEventListener("touchstart", onActivity);
-      window.removeEventListener("pointerdown", onActivity);
-      window.removeEventListener("touchstart", onActivity);
-      window.removeEventListener("wheel", onActivity);
-      window.removeEventListener("message", onMsg);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, targetRef?.current]);
 
   // The page pill's drag-to-scrub writes scrollTop every frame; pause the
   // autoscroll loop for the duration of the drag so they don't fight.
