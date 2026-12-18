@@ -1024,7 +1024,7 @@ export default function DocReaderShell({
             onPositionChange={savedReadingPosition.onPosition}
             onReady={() => { setReaderReady(true); refreshRefs(); }}
             onZoomChange={setZoom}
-            bottomControlsPadding={libraryLocalMode ? 144 : undefined}
+            bottomControlsPadding={0}
             // Explicit tap forwarding: locally-opened (blob:/capacitor:) PDFs
             // render inside the canvas surface, whose taps were not reaching
             // the frame's onClick — so the header never toggled offline.
