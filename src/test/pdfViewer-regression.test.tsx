@@ -27,6 +27,8 @@ vi.mock("../components/video/PdfViewer", async () => {
       getScrollEl: () => null,
       getIframeEl: () => null,
     }));
+    // The autoscroll button now waits for the reader to report it is ready.
+    React.useEffect(() => { (_props.onReady as (() => void) | undefined)?.(); }, []);
     return React.createElement(
       "div",
       {
@@ -111,7 +113,7 @@ describe("AutoScrollFab visibility", () => {
     expect(screen.queryByTestId("autoscroll-fab")).not.toBeNull();
   });
 
-  it("keeps Lesson PDF FAB forced visible with the raised mobile offset", () => {
+  it("shows the Lesson PDF FAB with the raised mobile offset once the reader is ready", () => {
     render(
       <PdfViewerWithAutoScroll
         url="https://cdn.example.com/file.pdf"

@@ -41,7 +41,7 @@ function Fallback() {
       aria-live="polite"
       aria-busy="true"
       aria-label="Preparing your document"
-      className="flex h-full min-h-[320px] w-full items-center justify-center bg-background"
+      className="nb-reader-loading-light flex h-full min-h-[320px] w-full items-center justify-center bg-background text-foreground"
       data-testid="pdf-skeleton"
     >
       <SpokeSpinner size={32} />

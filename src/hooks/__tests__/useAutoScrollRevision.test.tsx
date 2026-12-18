@@ -208,4 +208,29 @@ describe("real autoscroll range engine", () => {
     expect(result.current.dwell.a4).toBe(true);
     expect(result.current.active).toBe(true);
   });
+
+  it("keeps revision ranges per document across surface replacement, rotation and reopen", () => {
+    const root = reader(30, 100, 40);
+    const render = (docKey: string, surfaceKey: number) => useAutoScroll({ targetRef: { current: root }, docKey, surfaceKey });
+    const { result, rerender, unmount } = renderHook(({ docKey, surfaceKey }) => render(docKey, surfaceKey), {
+      initialProps: { docKey: "doc-a", surfaceKey: 0 },
+    });
+
+    act(() => result.current.startRevision({ from: 2, to: 5 }));
+    expect(result.current.revisionRange).toEqual({ from: 2, to: 5 });
+    act(() => result.current.toggle());
+
+    rerender({ docKey: "doc-b", surfaceKey: 1 });
+    expect(result.current.revisionRange).toBeNull();
+    act(() => result.current.startRevision({ from: 8, to: 10 }));
+    expect(result.current.revisionRange).toEqual({ from: 8, to: 10 });
+    act(() => result.current.toggle());
+
+    rerender({ docKey: "doc-a", surfaceKey: 2 });
+    expect(result.current.revisionRange).toEqual({ from: 2, to: 5 });
+    unmount();
+
+    const reopened = renderHook(() => render("doc-a", 0));
+    expect(reopened.result.current.revisionRange).toEqual({ from: 2, to: 5 });
+  });
 });

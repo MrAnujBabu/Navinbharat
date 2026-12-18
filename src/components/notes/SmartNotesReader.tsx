@@ -8,6 +8,8 @@ import AutoScrollFab from "../viewer/AutoScrollFab";
 import RotatePhoneIcon from "../icons/RotatePhoneIcon";
 import { lockOrientation, unlockOrientation } from "../../lib/screenOrientation";
 import { useSmartNote } from "../../hooks/useSmartNote";
+import { useReaderChrome } from "../../hooks/useReaderChrome";
+import { READER_CHROME_HIDE_MS } from "../../lib/reader/chromeVisibility";
 
 /** Reading-mode toggle: tap = sepia theme, long-press (≥450ms) = focus mode. */
 function ReadingToggleButton({
@@ -174,7 +176,7 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
   const scheduleHide = () => {
     if (idleTimer.current) window.clearTimeout(idleTimer.current);
     if (isFocus) return;
-    idleTimer.current = window.setTimeout(() => setChromeVisible(false), 2500);
+    idleTimer.current = window.setTimeout(() => setChromeVisible(false), READER_CHROME_HIDE_MS);
   };
 
   useEffect(() => {
@@ -195,14 +197,25 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
   // Android hardware-back sentinel: closes the reader instead of
   // navigating the enclosing lesson/course route.
   useEffect(() => {
-    try { window.history.pushState({ overlay: true }, ""); } catch {}
+    // Cleanup never calls history.back(): a remount (dev double-mount, HMR)
+    // would receive that late popstate and close the reader it just opened.
+    // The entry is marked closed instead and reused by the next mount.
+    try {
+      if (window.history.state?.notesReader === "closed") {
+        window.history.replaceState({ ...window.history.state, overlay: true, notesReader: "open" }, "");
+      } else {
+        window.history.pushState({ overlay: true, notesReader: "open" }, "");
+      }
+    } catch {}
     const onPop = () => { try { onBack(); } catch {} };
     window.addEventListener("popstate", onPop);
     return () => {
       window.removeEventListener("popstate", onPop);
-      if (window.history.state?.overlay) {
-        try { window.history.back(); } catch {}
-      }
+      try {
+        if (window.history.state?.notesReader === "open") {
+          window.history.replaceState({ ...window.history.state, overlay: false, notesReader: "closed" }, "");
+        }
+      } catch {}
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -253,6 +266,23 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
 
   // Stable ref object for AutoScrollFab.
   const targetRef = useMemo(() => scrollRef, []);
+
+  // Rotate follows the same rule as the auto-scroll control beside it: gone
+  // 3 s after the last touch (in every reading mode, and while auto-scroll
+  // runs), back on a touch, wheel or key press on the page.
+  const { visible: rotateVisible, show: revealRotate } = useReaderChrome(READER_CHROME_HIDE_MS);
+  useEffect(() => {
+    const surface = scrollRef.current;
+    if (!surface) return;
+    surface.addEventListener("pointerdown", revealRotate, { passive: true });
+    surface.addEventListener("wheel", revealRotate, { passive: true });
+    surface.addEventListener("keydown", revealRotate);
+    return () => {
+      surface.removeEventListener("pointerdown", revealRotate);
+      surface.removeEventListener("wheel", revealRotate);
+      surface.removeEventListener("keydown", revealRotate);
+    };
+  }, [revealRotate]);
 
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-background" style={{ isolation: "isolate" }} onClick={handleTap}>
@@ -412,13 +442,14 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
             toast("Rotate device manually — your phone may have auto-rotate disabled.", { duration: 2200 });
           }
           scheduleHide();
+          revealRotate();
         }}
         aria-label={landscape ? "Exit landscape" : "Rotate to landscape"}
         aria-pressed={landscape}
         title="Rotate to landscape"
         style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 84px)" }}
         className={`fixed left-4 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-card/90 p-2 text-foreground shadow-md ring-1 ring-black/10 backdrop-blur transition-all duration-300 active:scale-95 ${
-          chromeVisible || readingMode !== "off" ? "opacity-100" : "pointer-events-none opacity-0"
+          rotateVisible ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
       >
         <RotatePhoneIcon className={`h-6 w-6 transition-transform ${landscape ? "rotate-90" : ""}`} />

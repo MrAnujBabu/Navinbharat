@@ -99,4 +99,31 @@ export function shouldReleaseDistantPages(
   return isArchive && gb < 4;
 }
 
+/**
+ * Megabytes of canvas a revision range may keep alive at once. Larger than the
+ * on-screen budget because these pages are revisited on every loop round, but
+ * still a small slice of device RAM: 48MB on a 2GB phone, 192MB on 8GB.
+ */
+export function revisionRetainBudgetMb(deviceMemoryGb?: number): number {
+  const gb = Number.isFinite(deviceMemoryGb) && (deviceMemoryGb as number) > 0
+    ? (deviceMemoryGb as number)
+    : DEFAULT_DEVICE_MEMORY_GB;
+  return Math.max(48, Math.min(192, gb * 24));
+}
 
+/**
+ * True when every page of a revision range can keep its canvas mounted, so
+ * loop rounds stop destroying and repainting the same pages. `rangeHeightPx`
+ * is the summed CSS height of the range's page slots.
+ */
+export function revisionRangeFitsMemory(
+  rangeHeightPx: number,
+  cssWidth: number,
+  dpr: number,
+  deviceMemoryGb?: number,
+): boolean {
+  if (!(rangeHeightPx > 0) || !(cssWidth > 0)) return false;
+  const safeDpr = Math.min(Math.max(1, Number.isFinite(dpr) && dpr > 0 ? dpr : 1), MAX_EFFECTIVE_DPR);
+  const mb = (cssWidth * safeDpr * rangeHeightPx * safeDpr * 4) / (1024 * 1024);
+  return mb <= revisionRetainBudgetMb(deviceMemoryGb);
+}

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { loadCapacitorApp } from "@/lib/native/app";
 import { requestReload } from "@/lib/reloadArbiter";
+import { readerOpen } from "@/lib/crashShield";
 
 
 
@@ -123,7 +124,9 @@ export function useResumeRecovery(): void {
       const now = Date.now();
       if (now - lastResumeAt < RESUME_COALESCE_MS) return;
       lastResumeAt = now;
-      const wasStale = lastHiddenAt > 0 && Date.now() - lastHiddenAt > STALE_BG_MS;
+      // A long background alone never reloads an open PDF: the reader keeps its page and
+      // its bytes, and a reload would throw the student back to the loading screen.
+      const wasStale = lastHiddenAt > 0 && Date.now() - lastHiddenAt > STALE_BG_MS && !readerOpen();
       lastHiddenAt = 0;
       if (chunkErrorPending || wasStale) {
         // Capture the tag BEFORE zeroing chunkErrorPending (was: ternary read the

@@ -174,7 +174,7 @@ const ReaderProgress = memo(({ visible, title, docKey, variant = "pdf", readerId
     <div
       aria-busy="true"
       aria-label={label}
-      className={`absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 bg-background transition-opacity duration-300 ${
+      className={`nb-reader-loading-light absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 bg-background text-foreground transition-opacity duration-300 ${
         fadingOut ? "opacity-0 pointer-events-none" : "opacity-100"
       }`}
       onTransitionEnd={() => {

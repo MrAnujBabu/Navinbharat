@@ -119,3 +119,37 @@ export function readPageLayout(root: HTMLElement | null | undefined): PageBox[] 
   const boxes = registry.get(root)?.() ?? null;
   return boxes && boxes.length ? boxes : null;
 }
+
+/** Fired on the reader scroller whenever page positions change (parsed, zoom, rotation, corrected size). */
+export const PAGE_LAYOUT_EVENT = "nb:page-layout";
+
+/** Constant-time lookups over the computed layout, in scroller content coordinates. */
+export interface PageGeometry {
+  count: number;
+  height: number;
+  boxAt: (index: number) => { top: number; height: number } | null;
+  indexAt: (y: number) => number;
+}
+
+export function layoutGeometry(layout: SlotLayout, originTop: number): PageGeometry {
+  return {
+    count: layout.count,
+    height: layoutHeight(layout),
+    boxAt: (index) =>
+      index >= 0 && index < layout.count ? { top: originTop + slotTop(layout, index), height: slotHeight(layout, index) } : null,
+    indexAt: (y) => slotIndexAt(layout, y - originTop),
+  };
+}
+
+const geometryRegistry = new WeakMap<HTMLElement, () => PageGeometry | null>();
+
+/** The reader publishes its geometry on its scroller; `null` withdraws it. */
+export function publishPageGeometry(root: HTMLElement, read: (() => PageGeometry | null) | null): void {
+  if (read) geometryRegistry.set(root, read); else geometryRegistry.delete(root);
+}
+
+export function readPageGeometry(root: HTMLElement | null | undefined): PageGeometry | null {
+  if (!root) return null;
+  const geometry = geometryRegistry.get(root)?.() ?? null;
+  return geometry && geometry.count ? geometry : null;
+}

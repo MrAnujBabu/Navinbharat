@@ -113,3 +113,16 @@ export function parseRgbCss(value: string | null | undefined): Rgb | null {
   const rgb = [Number(m[1]), Number(m[2]), Number(m[3])] as const;
   return rgb.every((c) => c >= 0 && c <= 255) ? rgb : null;
 }
+
+/** Older saves hold only a page number: reopen at its top edge. Page 1 (or nothing) needs no jump. */
+export function anchorFromSavedPage(page: number | null | undefined, pageCount = 0): ReadingAnchor | null {
+  if (typeof page !== "number" || !Number.isFinite(page)) return null;
+  const whole = Math.floor(page);
+  if (whole <= 1) return null;
+  return { index: (pageCount > 0 ? Math.min(whole, pageCount) : whole) - 1, fraction: 0 };
+}
+
+/** Page number (1-based) stored for a top-edge anchor. */
+export function savedPageFromAnchor(anchor: ReadingAnchor | null | undefined): number {
+  return anchor ? Math.max(1, Math.floor(anchor.index) + 1) : 1;
+}

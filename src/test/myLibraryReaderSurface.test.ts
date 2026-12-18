@@ -20,9 +20,14 @@ describe("My Library compact local PDF surface", () => {
 
   it("uses a black full-page floor so no white strip surrounds dark pages", () => {
     expect(shell).toContain('fullPage ? "nb-library-reader-stage" : "bg-background"');
-    expect(shell).toContain('fullPage ? "absolute inset-0 min-h-0" : "relative min-h-0 flex-1 bg-muted"');
+    expect(shell).toContain('fullPage ? "absolute inset-0 min-h-0" : "relative min-h-0 flex-1 nb-safe-band"');
     expect(css).toContain("body.nb-library-reader-fullpage");
-    expect(css).toContain(".nb-library-reader-stage .bg-neutral-100");
+    // Only the stage and the PDF floor are black; bg-* utilities are not overridden.
+    const stage = css.slice(css.indexOf("  .nb-library-reader-stage {"));
+    const stageRule = stage.slice(0, stage.indexOf("}"));
+    expect(stageRule).toContain("--reader-band: 0 0% 0%;");
+    expect(stageRule).toContain("background-color: #000;");
+    expect(css).not.toContain(".nb-library-reader-stage .bg-neutral-100");
     expect(css).not.toContain("background-color: hsl(var(--muted)) !important");
   });
 
@@ -44,7 +49,7 @@ describe("My Library compact local PDF surface", () => {
     expect(shell).toContain('aria-label={landscape ? "Exit landscape" : "Rotate to landscape"}');
     expect(shell).not.toContain('libraryLocalMode && fullPage\n              ? "hidden"');
     // The header itself auto-hides with the reader chrome.
-    expect(shell).toContain('headerVisible ? "opacity-100" : "pointer-events-none opacity-0"');
+    expect(shell).toContain('headerVisible ? "opacity-100 pointer-events-auto" : "pointer-events-none opacity-0"');
   });
 
   it("uses compact overlay commands instead of restoring the title strip", () => {
@@ -70,7 +75,9 @@ describe("My Library compact local PDF surface", () => {
   });
 
   it("opens every local PDF full-page without a title-bar detection race", () => {
-    expect(shell).toContain("const fullPage = libraryLocalMode || isFullscreen");
+    // Local PDFs start full-page; the reader's own toggle can leave it.
+    expect(shell).toContain("const [localFullPage, setLocalFullPage] = useState(true);");
+    expect(shell).toContain("const fullPage = libraryLocalMode ? localFullPage : isFullscreen");
     expect(shell).not.toContain("const installedApp");
     expect(shell).not.toContain("forcedFullPage");
     expect(shell).toContain('document.body.classList.add("nb-library-reader-fullpage")');
@@ -90,18 +97,20 @@ describe("My Library compact local PDF surface", () => {
   it("paints every PDF transient layer with the same black surface", () => {
     expect(pdf.match(/nb-pdf-surface/g)?.length).toBeGreaterThanOrEqual(4);
     expect(css).toContain(".nb-library-reader-stage .nb-pdf-surface");
-    expect(css).toContain("background-color: #000 !important");
+    // The surface takes the stage's black band colour.
+    expect(css).toMatch(/\.nb-library-reader-stage \.nb-pdf-surface \{\s*background-color: hsl\(var\(--reader-band\)\);/);
   });
 
   it("does not re-enter immersive mode for keyboard-only Notes resizes", () => {
-    expect(shell.match(/if \(notesOpenRef\.current && !widthChanged\) return;/g)).toHaveLength(2);
+    // A keyboard is a height-only resize: both resize handlers ignore it.
+    expect(shell.match(/if \(!widthChanged \|\| isReaderTextEditing\(\)\) return;/g)).toHaveLength(2);
   });
 
   it("lets reading mode be turned off on screen and with phone Back", () => {
     // A tap shows the toolbar even in reading mode, so its toggle is reachable.
     const start = shell.indexOf('data-testid="reader-fullpage-toolbar"');
     const toolbar = shell.slice(start, shell.indexOf('aria-label="Toggle notes"', start));
-    expect(toolbar).toContain('headerVisible ? "opacity-100"');
+    expect(toolbar).toContain('headerVisible ? "opacity-100 pointer-events-auto"');
     expect(toolbar).not.toContain("!readingMode");
     // Phone Back in reading mode turns it off and keeps the document open.
     expect(shell).toContain("if (readingModeRef.current) {");

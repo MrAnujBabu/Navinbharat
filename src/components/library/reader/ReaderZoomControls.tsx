@@ -10,18 +10,12 @@ interface Props {
   allowZoomIn?: boolean;
 }
 
-/**
- * Floating one-handed zoom control for the reader — admin-gated, off by default.
- *
- * Zoom in is a finger gesture only (pinch / double-tap), so there is no plus
- * button. Minus steps back toward 100%, which is the hard floor; tapping the
- * percentage resets straight to fit-width.
- */
+/** One-handed zoom in, zoom out and fit-width controls. Pinch and double-tap also stay available. */
 export default function ReaderZoomControls({ zoom, visible, onZoomBy, onFitWidth, allowZoomIn = false }: Props) {
   const atFloor = zoom <= MIN_ZOOM + 0.005;
   return (
     <div
-      className={`fixed left-1/2 z-40 -translate-x-1/2 transition-opacity duration-300 ${
+      className={`dark fixed left-1/2 z-40 -translate-x-1/2 transition-opacity duration-300 ${
         visible ? "opacity-100" : "pointer-events-none opacity-0"
       }`}
       style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 20px)" }}

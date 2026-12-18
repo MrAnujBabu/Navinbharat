@@ -38,6 +38,7 @@ import { probeDriveBlock, drivePreviewFromViewUrl, drivePreviewFromSource } from
 import { supabase } from "@/integrations/supabase/client";
 import { emitPdfLifecycle } from "../../lib/pdfLifecycle";
 import { suppressCrashShield } from "../../lib/crashShield";
+import { searchPdfPages } from "../../lib/reader/searchPdfPages";
 
 
 // Guard worker assignment for SSR / non-browser execution.
@@ -88,10 +89,18 @@ interface Props {
   initialPage?: number;
   /** Notified when the most-visible page changes (1-based). */
   onPageChange?: (page: number) => void;
+  /** Saved position to open at: the page under the middle of the screen and the offset inside it. Wins over `initialPage`. */
+  initialPosition?: ReadingPosition | null;
+  /** Reported on every scroll frame: the page under the middle of the screen and the offset inside it. */
+  onPositionChange?: (position: ReadingPosition) => void;
   /** Fired once after mount when scroll/iframe refs are ready to read. */
   onReady?: () => void;
   /** Notified whenever the committed zoom factor changes. */
   onZoomChange?: (zoom: number) => void;
+  /** Extra scrollable space after the last page for floating reader controls. */
+  bottomControlsPadding?: number;
+  /** Space kept above the first page so a floating toolbar never covers its first lines. */
+  topControlsPadding?: number;
   /** Stable identity that keeps lifecycle events scoped to this reader. */
   readerId?: string;
 
@@ -198,8 +207,9 @@ const isTransportDeath = (err: unknown): boolean => {
 
 
 import { computeFitPageWidth } from "../../lib/pdfFit";
-import { A4_RATIO, anchorScrollTop, averageLuminance, findReadingAnchor, parseRgbCss, rgbCss, slotRatio, toneFromLuminance, voteSlotColor, type ColorVote, type ReadingAnchor, type Rgb, type SlotTone } from "../../lib/reader/pageSlots";
-import { buildSlotLayout, leadWindow, layoutPageBoxes, publishPageLayout, slotHeight, slotTop, visibleWindow, windowItems, type PageWindow } from "../../lib/reader/pageLayout";
+import { A4_RATIO, anchorFromSavedPage, anchorScrollTop, savedPageFromAnchor, averageLuminance, findReadingAnchor, parseRgbCss, rgbCss, slotRatio, toneFromLuminance, voteSlotColor, type ColorVote, type ReadingAnchor, type Rgb, type SlotBox, type SlotTone } from "../../lib/reader/pageSlots";
+import { PAGE_LAYOUT_EVENT, buildSlotLayout, layoutGeometry, leadWindow, layoutPageBoxes, publishPageGeometry, publishPageLayout, slotHeight, slotTop, visibleWindow, windowItems, type PageWindow } from "../../lib/reader/pageLayout";
+import { normalizePosition, positionAtCenter, scrollTopForPosition, type ReadingPosition } from "../../lib/reader/readingPosition";
 import { createWeightedCache, offscreenPixelBudget, type WeightedCache } from "../../lib/reader/bitmapCache";
 import { isRevisionRetained, REVISION_RETAIN_EVENT } from "../../lib/reader/revisionRange";
 import { BufferedPageCanvas, PageSlotContext, RepaintEpochContext, bitmapPixels, emptyBitmapStore, releaseBitmap, type PageBitmapStore, type PageSlotValue } from "./pdf/BufferedPageCanvas";
@@ -400,12 +410,15 @@ function LazyPage({
  * Local files (capacitor://, file://) are materialised into blob URLs so the
  * pdf.js worker can read them; remote URLs stream via range requests.
  */
+/** A position waiting to be put on screen: at the top edge (reloads, older saves) or under the middle (saved position). */
+type PendingRestore = ReadingAnchor & { center?: boolean };
+
 type SizedPdfDoc = {
   getPage: (n: number) => Promise<{ getViewport: (o: { scale: number }) => { width: number; height: number } }>;
 };
 
 const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
-  ({ url, title, showLoadingOverlay = true, onSurfaceTap, onFirstByte, initialPage, onPageChange, onReady, onZoomChange, readerId }, ref) => {
+  ({ url, title, showLoadingOverlay = true, onSurfaceTap, onFirstByte, initialPage, onPageChange, initialPosition, onPositionChange, onReady, onZoomChange, bottomControlsPadding = 0, topControlsPadding = 0, readerId }, ref) => {
     const scrollRef = useRef<HTMLDivElement>(null);
     /** pdf.js document proxy — used for in-reader text search. */
     const pdfDocRef = useRef<{
@@ -603,6 +616,26 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     }, []);
 
     const didJump = useRef(false);
+    // Read through refs so the scroll tracker and the document reset see the latest values.
+    const initialPageRef = useRef(initialPage);
+    initialPageRef.current = initialPage;
+    const onPageChangeRef = useRef(onPageChange);
+    onPageChangeRef.current = onPageChange;
+    const initialPositionRef = useRef(initialPosition);
+    initialPositionRef.current = initialPosition;
+    const onPositionChangeRef = useRef(onPositionChange);
+    onPositionChangeRef.current = onPositionChange;
+    /** Where a freshly opened document starts: the saved middle-of-screen position, else the older top-edge page. */
+    const initialRestore = useCallback((): PendingRestore | null => {
+      const position = normalizePosition(initialPositionRef.current);
+      if (position) return { index: position.page - 1, fraction: position.offset, center: true };
+      return anchorFromSavedPage(initialPageRef.current);
+    }, []);
+    const hasSavedStart = () => !!normalizePosition(initialPositionRef.current) || (initialPageRef.current ?? 0) > 1;
+    /** True from the moment a document is parsed until its saved position is on screen: the pages stay hidden meanwhile. */
+    const [restorePending, setRestorePending] = useState(false);
+    /** The first page image of this document is on screen: the single loading state ends here. */
+    const [firstPaint, setFirstPaint] = useState(false);
     const lastResetUrlRef = useRef<string | null>(null);
     const loadedDocRef = useRef<string | null>(null);
     const sawFirstByte = useRef(false);
@@ -692,10 +725,13 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     // ── Pinch-to-zoom (2-finger). No UI controls. Smooth: live CSS transform
     // during pinch (no React re-render → no flicker), then commit on release
     // so PDF.js re-rasterises the canvas at the new resolution (crisp, not blurry).
-    const ZOOM_KEY = "nb_pdf_zoom";
+    // Phones and desktops keep separate zoom memories, and a phone always opens at fit-width:
+    // a desktop zoom carried onto a 390px screen opened the page wider than the screen.
+    const phoneViewport = typeof window !== "undefined" && Math.min(window.innerWidth, window.innerHeight) < 768;
+    const ZOOM_KEY = phoneViewport ? "nb_pdf_zoom_phone" : "nb_pdf_zoom";
     const pagesWrapperRef = useRef<HTMLDivElement>(null);
     const [zoom, setZoom] = useState<number>(() => {
-      if (typeof window === "undefined") return 1;
+      if (typeof window === "undefined" || phoneViewport) return MIN_ZOOM;
       const v = parseFloat(localStorage.getItem(ZOOM_KEY) || "");
       // MIN_ZOOM is 1 (= fit width = 100%): below 100% the page renders too
       // small to read on a phone, so 100% is both the default and the floor.
@@ -714,18 +750,17 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     // offset so the page grows around the fingers, Drive-style, instead of
     // around the top-centre of the document.
     const focalRef = useRef<{ cx: number; cy: number; vx: number; vy: number } | null>(null);
+    // The focal point is remembered as a page + fraction and put back in the same commit that
+    // changes the page sizes (layout effect below). Restoring it a frame later painted one
+    // frame of a far-away page at the old scroll offset.
+    const zoomAnchorRef = useRef<{ anchor: ReadingAnchor | null; k: number; cx: number; cy: number; vx: number; vy: number } | null>(null);
+    const slotBoxAtRef = useRef<(index: number) => SlotBox | null>(() => null);
+    const slotCountRef = useRef<() => number>(() => 0);
     const anchorAfterCommit = useCallback((prevZoom: number, nextZoom: number) => {
       const el = scrollRef.current;
       const f = focalRef.current;
       if (!el || !f || prevZoom <= 0) return;
-      const k = nextZoom / prevZoom;
-      // Run after React has re-rendered the pages at the new width.
-      requestAnimationFrame(() => {
-        const node = scrollRef.current;
-        if (!node) return;
-        node.scrollLeft = Math.max(0, f.cx * k - f.vx);
-        node.scrollTop = Math.max(0, f.cy * k - f.vy);
-      });
+      zoomAnchorRef.current = { ...f, k: nextZoom / prevZoom, anchor: findReadingAnchor(slotCountRef.current(), slotBoxAtRef.current, f.cy) };
     }, []);
     useEffect(() => {
       const el = scrollRef.current;
@@ -835,6 +870,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     const numPagesRef = useRef(0);
     /** Computed slot position for jumps (virtualized list); null when pages are measured in the DOM. */
     const jumpBoxRef = useRef<(index: number) => { top: number; height: number } | null>(() => null);
+    const wrapperTopRef = useRef<() => number>(() => 0);
     const textCacheRef = useRef<Map<number, string>>(new Map());
 
     /** Re-read the committed surface instead of trusting an earlier viewport
@@ -896,7 +932,8 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         const target = Math.max(1, Math.min(numPagesRef.current || page, page));
         const box = jumpBoxRef.current(target - 1);
         if (box) {
-          const top = Math.max(0, box.top - 8);
+          // Land the page's first line below the space kept clear for the top bar.
+          const top = Math.max(0, box.top - Math.max(8, wrapperTopRef.current()));
           // A long smooth scroll would drag every page in between through the renderer.
           const far = Math.abs(top - root.scrollTop) > root.clientHeight * 3;
           root.scrollTo({ top, behavior: far ? "auto" : "smooth" });
@@ -911,31 +948,9 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         }
       },
       findPages: async (query: string) => {
-        const needle = query.trim().toLowerCase();
         const doc = pdfDocRef.current;
-        if (!needle || !doc) return [];
-        const total = numPagesRef.current;
-        const hits: number[] = [];
-        for (let p = 1; p <= total; p += 1) {
-          let text = textCacheRef.current.get(p);
-          if (text === undefined) {
-            try {
-              const page = await doc.getPage(p);
-              const content = await page.getTextContent();
-              text = content.items
-                .map((it) => (typeof (it as { str?: string }).str === "string" ? (it as { str: string }).str : ""))
-                .join(" ")
-                .toLowerCase();
-            } catch {
-              text = "";
-            }
-            textCacheRef.current.set(p, text);
-            // Yield so a long document never blocks the UI thread.
-            if (p % 8 === 0) await new Promise((r) => setTimeout(r, 0));
-          }
-          if (text.includes(needle)) hits.push(p);
-        }
-        return hits;
+        if (!doc) return [];
+        return searchPdfPages(doc, numPagesRef.current, query, textCacheRef.current);
       },
     }), [commitZoom, measureFitWidth, zoomAroundCentre]);
 
@@ -950,7 +965,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     // resume, network retry, switch to the downloaded copy). Those reloads
     // empty the scroller for a moment, which used to leave the reader on page 1.
     const reloadAnchorRef = useRef<ReadingAnchor | null>(null);
-    const pendingReloadAnchorRef = useRef<ReadingAnchor | null>(null);
+    const pendingReloadAnchorRef = useRef<PendingRestore | null>(null);
     const [loadEpoch, setLoadEpoch] = useState(0);
     // ── Virtualized page list ───────────────────────────────────────────────
     // Every page's position is computed from its real shape, so only the pages
@@ -965,6 +980,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     const layoutRef = useRef(layout);
     layoutRef.current = layout;
     const wrapperTop = useCallback(() => pagesWrapperRef.current?.offsetTop ?? 0, []);
+    wrapperTopRef.current = wrapperTop;
     const [pageWindow, setPageWindow] = useState<PageWindow>({ start: 0, end: 3 });
     const [retainedWindow, setRetainedWindow] = useState<PageWindow | null>(null);
     const lastScrollRef = useRef({ y: 0, at: 0 });
@@ -982,7 +998,9 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       const next = leadWindow(current, base, y, el.clientHeight, Math.max(-16000, Math.min(16000, delta * 3)));
       setPageWindow((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
     }, [wrapperTop]);
-    useLayoutEffect(() => { updateWindow(); }, [layout, surfaceEl, updateWindow]);
+    // While a saved position waits to be restored, the restore itself mounts the right pages:
+    // deriving the window from scrollTop 0 here would mount page 1 first.
+    useLayoutEffect(() => { if (!pendingReloadAnchorRef.current) updateWindow(); }, [layout, surfaceEl, updateWindow]);
     useEffect(() => {
       const el = surfaceEl;
       if (!el) return;
@@ -992,9 +1010,20 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         setRetainedWindow(match ? { start: Number(match[1]) - 1, end: Number(match[2]) - 1 } : null);
       };
       readRetained();
+      let settleTimer = 0;
       // A fling can cross several page slots in a frame. Commit the new window
       // before the browser paints, so the viewport never lands in a bare spacer.
-      const onScrollWindow = () => flushSync(updateWindow);
+      const onScrollWindow = () => {
+        flushSync(updateWindow);
+        if (settleTimer) window.clearTimeout(settleTimer);
+        settleTimer = window.setTimeout(() => {
+          settleTimer = 0;
+          // Drop the directional lead after motion stops so a long jump never
+          // leaves dozens of offscreen slots mounted indefinitely.
+          lastScrollRef.current = { y: el.scrollTop - wrapperTop(), at: performance.now() };
+          updateWindow();
+        }, 120);
+      };
       el.addEventListener("scroll", onScrollWindow, { passive: true });
       el.addEventListener(REVISION_RETAIN_EVENT, readRetained);
       window.addEventListener("resize", updateWindow);
@@ -1002,14 +1031,18 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         el.removeEventListener("scroll", onScrollWindow);
         el.removeEventListener(REVISION_RETAIN_EVENT, readRetained);
         window.removeEventListener("resize", updateWindow);
+        if (settleTimer) window.clearTimeout(settleTimer);
       };
     }, [surfaceEl, updateWindow]);
     useEffect(() => {
       const el = surfaceEl;
       if (!el || !layout.count) return;
       publishPageLayout(el, () => layoutPageBoxes(layoutRef.current, wrapperTop()));
-      return () => publishPageLayout(el, null);
+      publishPageGeometry(el, () => layoutGeometry(layoutRef.current, wrapperTop()));
+      return () => { publishPageLayout(el, null); publishPageGeometry(el, null); };
     }, [surfaceEl, layout.count, wrapperTop]);
+    // Page positions changed (parsed, zoom, rotation, corrected size): the page counter recomputes at once.
+    useEffect(() => { surfaceEl?.dispatchEvent(new Event(PAGE_LAYOUT_EVENT)); }, [surfaceEl, layout]);
     const listItems = useMemo(
       () => (layout.count ? windowItems(layout, retainedWindow && zoom <= 1.5 ? [pageWindow, retainedWindow] : [pageWindow]) : null),
       [layout, pageWindow, retainedWindow, zoom],
@@ -1037,29 +1070,72 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         const anchor = findReadingAnchor(count, slotBoxAt, el.scrollTop);
         readingAnchorRef.current = anchor;
         if (anchor && !pendingReloadAnchorRef.current) reloadAnchorRef.current = anchor;
+        // Save the exact position (page + how far into it), but never while the
+        // saved position is still waiting to be restored: that would overwrite it with page 1.
+        const restoring = !!pendingReloadAnchorRef.current || (!didJump.current && hasSavedStart());
+        if (restoring) return;
+        // Same rule as the page counter: the page under the middle of the screen, plus the offset inside it.
+        const position = positionAtCenter(count, slotBoxAt, el.scrollTop, el.clientHeight, el.scrollHeight - el.clientHeight);
+        if (position) {
+          onPageChangeRef.current?.(position.page);
+          onPositionChangeRef.current?.(position);
+        }
       };
       const onScroll = () => { if (!raf) raf = requestAnimationFrame(track); };
       el.addEventListener("scroll", onScroll, { passive: true });
-      return () => { el.removeEventListener("scroll", onScroll); if (raf) cancelAnimationFrame(raf); };
+      el.addEventListener(PAGE_LAYOUT_EVENT, onScroll);
+      const flush = () => { if (raf) cancelAnimationFrame(raf); raf = 0; track(); };
+      const onHide = () => { if (document.hidden) flush(); };
+      window.addEventListener("pagehide", flush);
+      document.addEventListener("visibilitychange", onHide);
+      return () => {
+        // Close can beat the pending scroll frame; save the actual last position, not its predecessor.
+        flush();
+        el.removeEventListener("scroll", onScroll);
+        el.removeEventListener(PAGE_LAYOUT_EVENT, onScroll);
+        window.removeEventListener("pagehide", flush);
+        document.removeEventListener("visibilitychange", onHide);
+      };
     }, [surfaceEl, slotBoxAt]);
     jumpBoxRef.current = (index) => (layoutRef.current.count ? slotBoxAt(index) : null);
+    slotBoxAtRef.current = slotBoxAt;
+    slotCountRef.current = () => layoutRef.current.count || (pagesWrapperRef.current?.children.length ?? 0);
     const lastLayoutRef = useRef({ width: renderWidth, zoom });
     useLayoutEffect(() => {
       const prev = lastLayoutRef.current;
       lastLayoutRef.current = { width: renderWidth, zoom };
-      if (prev.width === renderWidth || prev.zoom !== zoom) return;
-      const anchor = readingAnchorRef.current;
       const el = scrollRef.current;
-      if (!anchor || !el) return;
+      if (prev.zoom !== zoom) {
+        // Zoom: every page height changed in this commit, so the scroll offset is corrected in it too.
+        const focal = zoomAnchorRef.current;
+        zoomAnchorRef.current = null;
+        if (!el || pendingReloadAnchorRef.current) return;
+        if (focal) {
+          const top = focal.anchor ? anchorScrollTop(focal.anchor, slotBoxAt(focal.anchor.index)) : null;
+          el.scrollLeft = zoom <= MIN_ZOOM ? 0 : Math.max(0, focal.cx * focal.k - focal.vx);
+          el.scrollTop = Math.max(0, (top ?? focal.cy * focal.k) - focal.vy);
+        } else if (readingAnchorRef.current) {
+          // No focal point (the 100% button): stay on the page that was at the top.
+          const top = anchorScrollTop(readingAnchorRef.current, slotBoxAt(readingAnchorRef.current.index));
+          if (top != null) el.scrollTop = top;
+        }
+        updateWindow();
+        return;
+      }
+      if (prev.width === renderWidth) return;
+      const anchor = readingAnchorRef.current;
+      if (!anchor || !el || pendingReloadAnchorRef.current) return;
       const restore = () => {
         const top = anchorScrollTop(anchor, slotBoxAt(anchor.index));
         if (top != null) el.scrollTop = top;
         readingAnchorRef.current = anchor;
+        // Mount the pages at the corrected offset in this same commit, not a frame later.
+        updateWindow();
       };
       restore();
       // Canvases re-rasterise a frame later; pin the same page once more.
       requestAnimationFrame(restore);
-    }, [renderWidth, zoom, slotBoxAt]);
+    }, [renderWidth, zoom, slotBoxAt, updateWindow]);
     // A corrected page size above the reader moves everything below it: stay on the same page.
     const lastRatiosRef = useRef({ pageRatios, defaultRatio });
     useLayoutEffect(() => {
@@ -1070,8 +1146,8 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       const el = scrollRef.current;
       if (!anchor || !el || pendingReloadAnchorRef.current) return;
       const top = anchorScrollTop(anchor, slotBoxAt(anchor.index));
-      if (top != null && Math.abs(el.scrollTop - top) > 1) el.scrollTop = top;
-    }, [pageRatios, defaultRatio, slotBoxAt]);
+      if (top != null && Math.abs(el.scrollTop - top) > 1) { el.scrollTop = top; updateWindow(); }
+    }, [pageRatios, defaultRatio, slotBoxAt, updateWindow]);
 
 
     // ── Zoom memory guard (crash-shield) ────────────────────────────────────
@@ -1153,6 +1229,10 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     // Defense-in-depth: (1) skip if the source buffer was already detached
     // (byteLength 0), (2) allocate a brand-new ArrayBuffer per file identity
     // and copy bytes into it — pdf.js can safely transfer this fresh copy.
+    // Only the app's own PDF relay takes the sign-in token. A saved library file or a public link
+    // must not depend on it: the token arrives a moment after the reader opens and is refreshed on
+    // every return to the app, and each change rebuilt the whole document (page 1, blank, jump).
+    const proxyToken = src && /\/functions\/v1\/pdf-proxy(?:\?|$)/i.test(src) ? accessToken : null;
     const file = useMemo(() => {
       const source = fallbackData ?? data;
       if (source) {
@@ -1169,8 +1249,8 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         return { range: createBlobRangeTransport(pdfjs.PDFDataRangeTransport as never, sourceBlob) as never };
       }
       if (src) {
-        return accessToken && /\/functions\/v1\/pdf-proxy(?:\?|$)/i.test(src)
-          ? { url: src, httpHeaders: { Authorization: `Bearer ${accessToken}` } }
+        return proxyToken
+          ? { url: src, httpHeaders: { Authorization: `Bearer ${proxyToken}` } }
           : { url: src };
       }
       return null;
@@ -1181,7 +1261,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       // postMessage threw `DataCloneError: ArrayBuffer ... is already
       // detached`. Recomputing allocates a fresh copy per mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- resumeEpoch/retryNonce are intentional memo busters: a retry or resume must rebuild the source even though the URL is unchanged.
-    }, [src, data, sourceBlob, fallbackData, resumeEpoch, retryNonce, accessToken]);
+    }, [src, data, sourceBlob, fallbackData, resumeEpoch, retryNonce, proxyToken]);
 
     useEffect(() => {
       traceReader(route, "loading", "fast-reader-source", {
@@ -1212,7 +1292,9 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         pendingReloadAnchorRef.current = reloadAnchorRef.current;
       } else {
         reloadAnchorRef.current = null;
-        pendingReloadAnchorRef.current = null;
+        // First open: the saved position is restored by the same before-paint path a reload uses.
+        pendingReloadAnchorRef.current = initialRestore();
+        setFirstPaint(false);
         if (scrollRef.current) scrollRef.current.scrollTop = 0;
       }
       transportRetriesRef.current = 0;
@@ -1221,6 +1303,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         window.clearTimeout(transportRetryTimerRef.current);
         transportRetryTimerRef.current = null;
       }
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- the reset belongs to the source, not to its helpers
     }, [src, data, sourceBlob]);
 
     useEffect(() => () => {
@@ -1230,29 +1313,55 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     // <Document> is rebuilt on resume, retry and the switch to downloaded bytes.
     useEffect(() => {
       if (reloadAnchorRef.current) pendingReloadAnchorRef.current = reloadAnchorRef.current;
-    }, [resumeEpoch, retryNonce, fallbackData]);
+    }, [resumeEpoch, retryNonce, fallbackData, proxyToken]);
+    // A saved position that arrives after mount but before the document is parsed still opens directly.
+    useEffect(() => {
+      if (didJump.current || numPagesRef.current || pendingReloadAnchorRef.current) return;
+      pendingReloadAnchorRef.current = initialRestore();
+    }, [initialPage, initialPosition, initialRestore]);
     useLayoutEffect(() => {
-      const anchor = pendingReloadAnchorRef.current;
+      const pending = pendingReloadAnchorRef.current;
       const el = scrollRef.current;
-      if (!loadEpoch || !anchor || !el || !numPages) return;
+      if (!pending) { setRestorePending(false); return; }
+      if (!loadEpoch || !el || !numPages) return;
+      const anchor: PendingRestore = pending.index >= numPages ? { index: numPages - 1, fraction: 0, center: pending.center } : pending;
       let tries = 0;
       let timer = 0;
+      const settle = (restored: boolean) => {
+        // Either way the reader now tracks the real position again.
+        didJump.current = true;
+        pendingReloadAnchorRef.current = null;
+        if (restored) {
+          const now = findReadingAnchor(slotCountRef.current(), slotBoxAt, el.scrollTop) ?? anchor;
+          readingAnchorRef.current = now;
+          reloadAnchorRef.current = now;
+        } else {
+          // Nothing to restore after all: mount the pages for wherever the scroller is.
+          updateWindow();
+        }
+        setRestorePending(false);
+      };
       const restore = () => {
-        const top = anchorScrollTop(anchor, slotBoxAt(anchor.index));
-        if (top != null && el.scrollHeight - el.clientHeight >= top - 1) {
+        const box = slotBoxAt(anchor.index);
+        const wanted = anchor.center
+          ? scrollTopForPosition({ page: anchor.index + 1, offset: anchor.fraction }, box, el.clientHeight)
+          : anchorScrollTop(anchor, box);
+        const max = Math.max(0, el.scrollHeight - el.clientHeight);
+        // A computed layout already has its full height; a position past the end lands on the end.
+        const top = wanted != null && layoutRef.current.count ? Math.min(wanted, max) : wanted;
+        if (top != null && max >= top - 1) {
           el.scrollTop = top;
-          didJump.current = true;
-          readingAnchorRef.current = anchor;
-          reloadAnchorRef.current = anchor;
-          pendingReloadAnchorRef.current = null;
+          // Mount the pages around the restored position in this same commit, not page 1's.
+          updateWindow();
+          settle(true);
           return;
         }
         if (++tries < 20) timer = window.setTimeout(restore, 50);
-        else pendingReloadAnchorRef.current = null;
+        else settle(false);
       };
       restore();
       return () => window.clearTimeout(timer);
-    }, [loadEpoch, numPages, slotBoxAt]);
+    }, [loadEpoch, numPages, slotBoxAt, updateWindow]);
 
     const friendlyPdfError = useCallback(
       (err: unknown): string => friendlyPdfErrorMessage(err, src),
@@ -1644,6 +1753,15 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         setError(null);
         setProgress(null);
         setNumPages(n);
+        // The first pages to exist are the ones around the position being restored, never page 1's.
+        const pending = pendingReloadAnchorRef.current;
+        if (pending) {
+          const at = Math.min(n - 1, Math.max(0, pending.index));
+          setPageWindow({ start: Math.max(0, at - 2), end: Math.min(n - 1, at + 2) });
+          setRestorePending(true);
+        } else {
+          setPageWindow({ start: 0, end: Math.min(n - 1, 3) });
+        }
         // A reload of the same document keeps its measured page sizes, so heights do not jump.
         const docIdentity = `${url}|${n}`;
         if (loadedDocRef.current !== docIdentity) {
@@ -1699,8 +1817,21 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
         emitPdfLifecycle("pdf-progress", readerId, { percent: 100, phase: "ready", measured: true });
         emitPdfLifecycle("pdf-ready", readerId, { page, pages: numPages, url: url.slice(0, 120) });
       } catch {}
+      setFirstPaint(true);
       onReady?.();
     }, [numPages, onReady, readerId, route, url, sampleTone]);
+    // A first page that cannot be drawn must not hold the loading state forever: the numbered
+    // placeholders take over and the document stays scrollable.
+    useEffect(() => {
+      if (!numPages || firstPaint) return;
+      const timer = window.setTimeout(() => setFirstPaint(true), 6000);
+      return () => window.clearTimeout(timer);
+    }, [numPages, firstPaint]);
+    // Colour family of the document, for the loading state: a light document opens on a light screen.
+    const docTone = useMemo<SlotTone | null>(() => {
+      const rgb = parseRgbCss(docColor);
+      return (rgb ? toneFromLuminance(averageLuminance([rgb])) : null) ?? slotTone;
+    }, [docColor, slotTone]);
 
     // Throttle progress dispatch: pdf.js fires `onLoadProgress` per chunk
     // (60+/s on slow nets), which spammed setState + custom events. We
@@ -1851,36 +1982,17 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
 
 
 
-    // Jump to the saved page once pages exist.
-    useEffect(() => {
-      if (didJump.current || !numPages || !initialPage || initialPage <= 1) return;
-      const root = scrollRef.current;
-      if (!root) return;
-      const t = window.setTimeout(() => {
-        // A restored reading position wins over the page saved when the reader opened.
-        if (didJump.current) return;
-        const box = jumpBoxRef.current(initialPage - 1);
-        const el = box ? null : root.querySelector<HTMLElement>(`[data-page="${initialPage}"]`);
-        const top = box ? box.top - 8 : el ? el.offsetTop - 8 : null;
-        if (top != null) {
-          root.scrollTo({ top: Math.max(0, top) });
-          didJump.current = true;
-        }
-      }, 150);
-      return () => window.clearTimeout(t);
-    }, [numPages, initialPage]);
+    // Saved pages, including legacy page-only saves, use the layout effect above.
+    // A delayed 150ms scroll here exposed page 1 before jumping, so there is no second jump path.
 
-    const handleVisible = useCallback(
-      (page: number) => {
-        if (didJump.current || !initialPage || initialPage <= 1) onPageChange?.(page);
-      },
-      [onPageChange, initialPage]
-    );
+    // The reading position is saved by the scroll tracker (exact page + offset). A page
+    // merely entering the render margin is not where the reader is, so it is not reported.
+    const handleVisible = useCallback((_page: number) => {}, []);
 
     if (resolving || (fallbackLoading && !file)) {
       return (
-        <div className="nb-pdf-surface absolute inset-0 bg-neutral-100 dark:bg-neutral-900">
-          {showLoadingOverlay && <ReaderProgress visible title={title} variant="pdf" />}
+        <div className="nb-pdf-surface nb-safe-band absolute inset-0">
+          {showLoadingOverlay && <ReaderProgress visible title={title} docKey={url} readerId={readerId} variant="pdf" />}
         </div>
       );
     }
@@ -2019,17 +2131,23 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
 
     return (
       <div
-        ref={setScrollEl}
-        data-pdf-page-count={numPages || undefined}
+        className="nb-pdf-surface nb-pdf-page-background nb-safe-band absolute inset-0 overflow-hidden"
         data-slot-tone={slotTone ?? undefined}
-        data-archive-virtualized={isArchiveSource(src) ? "true" : undefined}
-        className={cn(
-          "nb-pdf-surface absolute inset-0 overflow-y-auto overscroll-contain bg-neutral-100 [&_.react-pdf__Document]:w-full [&_.react-pdf__Page]:!mx-auto [&_.react-pdf__Page]:!w-full [&_.react-pdf__Page]:!max-w-full [&_.react-pdf__Page__canvas]:!h-auto [&_.react-pdf__Page__canvas]:!w-full [&_.react-pdf__Page__canvas]:!max-w-full [&_.react-pdf__Page__canvas]:!block [&_.annotationLayer_section]:!pointer-events-auto dark:bg-neutral-900",
-          zoom > 1 ? "overflow-x-auto" : "overflow-x-hidden"
-        )}
-        onClick={onSurfaceTap}
-        style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y pinch-zoom", overflowAnchor: "none", ...(docColor ? ({ "--nb-doc-bg": docColor } as React.CSSProperties) : null) }}
+        style={docColor ? ({ "--nb-doc-bg": docColor } as React.CSSProperties) : undefined}
       >
+        <div
+          ref={setScrollEl}
+          data-pdf-page-count={numPages || undefined}
+          data-slot-tone={slotTone ?? undefined}
+          data-archive-virtualized={isArchiveSource(src) ? "true" : undefined}
+          data-bottom-controls-padding={bottomControlsPadding > 0 ? bottomControlsPadding : undefined}
+          className={cn(
+            "nb-pdf-surface nb-pdf-page-background nb-safe-band absolute inset-0 overflow-y-auto overscroll-contain [&_.react-pdf__Document]:w-full [&_.react-pdf__Page]:!mx-auto [&_.react-pdf__Page]:!w-full [&_.react-pdf__Page]:!max-w-full [&_.react-pdf__Page__canvas]:!h-auto [&_.react-pdf__Page__canvas]:!w-full [&_.react-pdf__Page__canvas]:!max-w-full [&_.react-pdf__Page__canvas]:!block [&_.annotationLayer_section]:!pointer-events-auto",
+            zoom > 1 ? "overflow-x-auto" : "overflow-x-hidden"
+          )}
+          onClick={onSurfaceTap}
+          style={{ WebkitOverflowScrolling: "touch", touchAction: "pan-x pan-y pinch-zoom", overflowAnchor: "none", ...(topControlsPadding > 0 ? { paddingTop: `calc(${topControlsPadding}px + var(--nb-reader-top-inset, 0px))` } : {}), ...(bottomControlsPadding > 0 ? { paddingBottom: `calc(${bottomControlsPadding}px + env(safe-area-inset-bottom, 0px))` } : {}), ...(docColor ? ({ "--nb-doc-bg": docColor } as React.CSSProperties) : null) }}
+        >
         {/* No in-surface load strip: the blocking `ReaderProgress` overlay
             already shows spinner + percent + bar, and this sticky 1px bar
             stayed painted at 100% over the first page after load (the blue
@@ -2072,9 +2190,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
                   : PDF_OPTIONS
             }
             loading={
-              <div className="absolute inset-0 h-full w-full">
-                {showLoadingOverlay && <ReaderProgress visible title={title} variant="pdf" />}
-              </div>
+              <div className="absolute inset-0 h-full w-full" aria-hidden="true" />
             }
 
             error={
@@ -2107,6 +2223,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
                 width: renderWidth,
                 marginLeft: "auto",
                 marginRight: "auto",
+                visibility: restorePending ? "hidden" : undefined,
               }}
             >
               <ReaderSlotsContext.Provider value={readerSlots}>
@@ -2150,6 +2267,8 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
             </div>
           </Document>
         )}
+        </div>
+        {showLoadingOverlay && <ReaderProgress visible={!firstPaint} title={title} docKey={url} readerId={readerId} variant="pdf" />}
       </div>
     );
   }

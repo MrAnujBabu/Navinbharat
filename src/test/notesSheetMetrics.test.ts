@@ -29,10 +29,13 @@ describe("notesSheetMetrics", () => {
     }
   });
 
-  it("never collapses in landscape, where the keyboard eats most of the height", () => {
+  it("stays usable and wholly above the keyboard in landscape", () => {
+    // 390px tall with a 300px keyboard cannot fit the 220px floor without
+    // sliding under the keyboard, so the sheet takes the space that is left.
     const { height, bottom } = notesSheetMetrics(390, 300);
-    expect(height).toBeGreaterThanOrEqual(MIN_SHEET_HEIGHT);
+    expect(height).toBeGreaterThan(0);
     expect(bottom).toBeLessThanOrEqual(Math.round(390 * 0.7));
+    expect(bottom + height).toBeLessThanOrEqual(390 - 12);
   });
 
   it("never renders taller than the viewport", () => {

@@ -25,6 +25,12 @@ const MEMORY_WARN_BYTES = 400 * 1024 * 1024; // 400 MB — Android WebView OOM z
 // by `reloadArbiter` so this system can no longer consume the guard that
 // resume-recovery or the boot watchdog needs. See src/lib/reloadArbiter.ts.
 function safeReload(reason: string) {
+  // Never reload a PDF away from under the reader.
+  if (readerOpen()) {
+    rejectionCount = 0;
+    rejectionWindowStart = Date.now();
+    return;
+  }
   const decision = requestReload({ system: "crash-shield", reason });
   if (decision !== "granted") {
     // Reset the rejection window so a single fresh rejection after a
@@ -45,6 +51,11 @@ function safeReload(reason: string) {
  *   2. Reset lastTick whenever visibility returns, so the first post-resume
  *      tick doesn't see a stale baseline.
  */
+const HEARTBEAT_SLEEP_GAP_MS = 60_000;
+/** A PDF reader is on screen (course lesson or My Library). */
+export function readerOpen(): boolean {
+  return typeof document !== "undefined" && !!document.querySelector(".nb-reader-surface, .nb-library-reader-stage, [data-pdf-page-count]");
+}
 let heartbeatLastTick = Date.now();
 let heartbeatSuppressUntil = 0;
 
@@ -66,6 +77,13 @@ function startHeartbeat() {
       setTimeout(tick, HEARTBEAT_INTERVAL_MS);
       return;
     }
+    // A gap of a minute or more is the device or tab sleeping (timers frozen without a
+    // visibility event), not a blocked main thread; and an open PDF is never reloaded away.
+    if (gap > HEARTBEAT_SLEEP_GAP_MS || readerOpen()) {
+      heartbeatSuppressUntil = now + 5_000;
+      setTimeout(tick, HEARTBEAT_INTERVAL_MS);
+      return;
+    }
     if (gap > HEARTBEAT_FREEZE_THRESHOLD_MS) {
       recordDiagnostic("freeze", `main thread blocked ${gap}ms`);
       safeReload(`main-thread frozen ${gap}ms`);
@@ -76,14 +94,16 @@ function startHeartbeat() {
   setTimeout(tick, HEARTBEAT_INTERVAL_MS);
 
   if (typeof document !== "undefined") {
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") {
-        // Throw away the throttled gap and give the page a grace period
-        // before the watchdog is allowed to fire again.
-        heartbeatLastTick = Date.now();
-        heartbeatSuppressUntil = Date.now() + 5_000;
-      }
-    });
+    // Throw away the throttled gap and give the page a grace period before the
+    // watchdog may fire again — on every hide, show, restore and wake.
+    const reset = () => {
+      heartbeatLastTick = Date.now();
+      heartbeatSuppressUntil = Date.now() + 5_000;
+    };
+    document.addEventListener("visibilitychange", reset);
+    window.addEventListener("pageshow", reset);
+    window.addEventListener("focus", reset);
+    document.addEventListener("resume", reset);
   }
 }
 

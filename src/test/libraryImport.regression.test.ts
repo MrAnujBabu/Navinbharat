@@ -47,6 +47,7 @@ function streamOf(chunkSize: number, chunks: number, headers: Record<string, str
             ? { done: false, value: new Uint8Array(chunkSize) }
             : { done: true, value: undefined },
         cancel: async () => {},
+        releaseLock: () => {},
       }),
     },
   } as unknown as Response;
@@ -135,7 +136,7 @@ describe("saveLinkOffline", () => {
     );
     await expect(
       saveLinkOffline({ url: "https://cdn.jsdelivr.net/big.pdf", title: "Big", source: "cdn" }),
-    ).rejects.toThrow(/too large/i);
+    ).rejects.toThrow(/larger than the 200 MB per-file limit/i);
     expect(addUrlToFolder).not.toHaveBeenCalled();
     expect(addFileToFolder).not.toHaveBeenCalled();
   });

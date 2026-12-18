@@ -266,6 +266,11 @@ body[data-lovable-dialog-open="true"] [data-floating-fab="true"] {
     background: #000 !important;
     overscroll-behavior: none;
   }
+  body.nb-doc-reader-loading,
+  body.nb-doc-reader-open.nb-doc-reader-loading,
+  body.nb-library-reader-fullpage.nb-doc-reader-loading {
+    background: hsl(38 30% 97.5%) !important;
+  }
   /* My Library fullscreen owns every WebView pixel. Use the same black floor
      as the immersive Android bars and the video player: the previous muted
      (near-white) floor was itself the white strip around dark PDF pages. */
@@ -277,6 +282,15 @@ body[data-lovable-dialog-open="true"] [data-floating-fab="true"] {
   }
   html:has(body.nb-library-reader-fullpage) {
     background: #000 !important;
+  }
+  html:has(body.nb-doc-reader-loading) {
+    background: hsl(38 30% 97.5%) !important;
+  }
+  /* The reader stage mounts a frame before its loading overlay: keep that frame
+     the same warm white instead of flashing the viewer's black floor. */
+  body.nb-doc-reader-loading .nb-library-reader-stage,
+  body.nb-doc-reader-loading .nb-reader-surface {
+    background-color: hsl(38 30% 97.5%);
   }
   /* Local-library full page owns the complete visual viewport. Do not reserve
      stale Android status/navigation-bar measurements here: those synthetic
@@ -296,7 +310,7 @@ body[data-lovable-dialog-open="true"] [data-floating-fab="true"] {
     background-color: hsl(var(--reader-band));
   }
   .nb-library-reader-stage [aria-busy="true"] {
-    background-color: hsl(var(--background));
+    background-color: hsl(38 30% 97.5%);
   }
   .nb-autoscroll-backdrop .nb-autoscroll-panel {
     max-height: 85%;
@@ -1193,4 +1207,29 @@ body.nb-screenshot-shield-active [data-lesson-root] [contenteditable="true"] {
   z-index: 1;
   background-color: transparent !important;
   min-height: 0 !important;
+}
+
+/* Reader opening screen: light surface while a PDF loads. */
+.nb-reader-loading-light {
+  color-scheme: light;
+  --background: 38 30% 97.5%;
+  --foreground: 220 25% 14%;
+  --muted-foreground: 220 12% 42%;
+  --border: 36 14% 88%;
+  --primary: 218 65% 38%;
+}
+.nb-pdf-surface.nb-pdf-page-background {
+  background-color: var(--nb-doc-bg, #000);
+}
+[data-slot-tone="light"].nb-pdf-page-background {
+  background-color: var(--nb-doc-bg, #fff) !important;
+}
+[data-slot-tone="dark"].nb-pdf-page-background {
+  background-color: var(--nb-doc-bg, #18181b) !important;
+}
+.nb-reader-page-band:has(.nb-pdf-page-background[data-slot-tone="light"]) {
+  background-color: #fff;
+}
+.nb-reader-page-band:has(.nb-pdf-page-background[data-slot-tone="dark"]) {
+  background-color: #18181b;
 }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MANUAL_SCROLL_RESUME_MS } from "../lib/reader/speedSteps";
 import { toast } from "sonner";
-import { measureRevisionPages, revisionScrollBounds, revisionDwell, type RevisionRange } from "../lib/reader/revisionRange";
+import { measureRevisionPages, publishRevisionRetention, revisionScrollBounds, revisionDwell, validRevisionRange, type RevisionRange } from "../lib/reader/revisionRange";
+import { revisionRangeFitsMemory } from "../lib/pdfCanvasBudget";
 import { safeGet, safeSet, safeRemove } from "../lib/storage";
 import {
   DEFAULT_DWELL,
@@ -84,21 +86,43 @@ export interface AutoScrollOptions {
  * - For same-origin scrollers we increment scrollTop on rAF.
  * - For cross-origin iframes we send periodic ArrowDown keydown events (best-effort).
  */
+/** Memory check for keeping a whole revision range's canvases on this scroller. */
+const retainFits = (el: HTMLElement) => (rangeHeightPx: number) =>
+  revisionRangeFitsMemory(rangeHeightPx, el.clientWidth, window.devicePixelRatio || 1, (navigator as unknown as { deviceMemory?: number }).deviceMemory);
+const releaseRetention = (el: HTMLElement) => publishRevisionRetention(el, null, [], () => false);
+
+function readSavedRevisionRange(docKey: string | undefined): RevisionRange | null {
+  try {
+    return docKey ? validRevisionRange(JSON.parse(safeGet(`nb_revision_range:${docKey}`) || "null")) : null;
+  } catch { return null; }
+}
+
 export function useAutoScroll({ targetRef, iframeRef, docKey, surfaceKey }: AutoScrollOptions) {
   const [active, setActive] = useState(false);
-  const [revisionRange, setRevisionRangeState] = useState<RevisionRange | null>(() => {
-    try {
-      const saved = docKey ? JSON.parse(safeGet(`nb_revision_range:${docKey}`) || "null") : null;
-      return saved && Number.isInteger(saved.from) && Number.isInteger(saved.to) && saved.from > 0 && saved.to >= saved.from ? saved : null;
-    } catch { return null; }
-  });
+  const [revisionRange, setRevisionRangeState] = useState<RevisionRange | null>(() => readSavedRevisionRange(docKey));
   const revisionRangeRef = useRef(revisionRange);
+  // Each document keeps its own range: switching documents loads that document's saved range.
+  const rangeDocKeyRef = useRef(docKey);
+  if (rangeDocKeyRef.current !== docKey) {
+    rangeDocKeyRef.current = docKey;
+    const saved = readSavedRevisionRange(docKey);
+    revisionRangeRef.current = saved;
+    setRevisionRangeState(saved);
+  }
   const saveRevisionRange = useCallback((range: RevisionRange | null) => {
     revisionRangeRef.current = range;
     setRevisionRangeState(range);
     if (docKey) safeSet(`nb_revision_range:${docKey}`, JSON.stringify(range));
     postToBridge(iframeRef?.current, { type: ToBridge.revisionRange, range });
   }, [docKey, iframeRef]);
+  // Canvases of the revision range are retained only while autoscroll is running on it.
+  useEffect(() => {
+    const el = targetRef?.current ?? null;
+    if (!el) return;
+    if (active && revisionRange) publishRevisionRetention(el, revisionRange, measureRevisionPages(el), retainFits(el));
+    else releaseRetention(el);
+    return () => releaseRetention(el);
+  }, [active, revisionRange, targetRef, surfaceKey]);
   const [speed, _setSpeed] = useState<number>(() => {
     const perDoc = docKey ? safeGet(perDocSpeedKey(docKey)) : "";
     const s = parseFloat(perDoc || safeGet(SPEED_KEY) || "");
@@ -409,7 +433,8 @@ export function useAutoScroll({ targetRef, iframeRef, docKey, surfaceKey }: Auto
       const prev = el.style.scrollBehavior;
       el.style.scrollBehavior = "auto";
       const bounds = revisionScrollBounds(revisionRangeRef.current, measureRevisionPages(el), el.clientHeight, el.scrollHeight - el.clientHeight);
-      el.scrollTop = bounds?.min ?? 0;
+      // Range pages not measurable right now (document reloading): stay put instead of dropping to page 1.
+      if (bounds) el.scrollTop = bounds.min;
       posRef.current = el.scrollTop;
       if (smoothElRef.current) smoothElRef.current.style.transform = "translate3d(0, 0, 0)";
       // Restore only when the engine isn't currently owning the property.
@@ -547,6 +572,8 @@ export function useAutoScroll({ targetRef, iframeRef, docKey, surfaceKey }: Auto
       const measurePages = () => {
         pageTops = measureRevisionPages(el);
         targetsKey = "";
+        // Loop rounds revisit the same pages: keep their canvases while the range fits in memory.
+        publishRevisionRetention(el, revisionRangeRef.current, pageTops, retainFits(el));
       };
       const currentTargets = (cfg: DwellSettings) => {
         const key = `${el.clientHeight}|${cfg.a4}|${cfg.parity}|${cfg.pages.join(",")}|${pageTops.length}`;
@@ -750,7 +777,11 @@ export function useAutoScroll({ targetRef, iframeRef, docKey, surfaceKey }: Auto
                 endWaitRef.current = 0;
                 if (!turnAtEdge()) return;
               }
-            } else if (endWaitRef.current > 1500) {
+            } else if (el.dataset.pdfPageCount || endWaitRef.current > 1500) {
+              // PDF slots already reserve the complete document height, including unpainted pages.
+              // There is no more content to wait for at the end of that surface.
+              posRef.current = dirRef.current < 0 ? min : max;
+              el.scrollTop = posRef.current;
               deactivate();
               return;
             }
@@ -943,72 +974,118 @@ export function useAutoScroll({ targetRef, iframeRef, docKey, surfaceKey }: Auto
   }, [docKey, targetRef, iframeRef, start, beginLoop]);
 
 
-  // ── Hold-on-content pause ──────────────────────────────────────────────
-  // When autoscroll is active, a press-and-hold anywhere on the scrolled
-  // content temporarily pauses scrolling (engine stop, state stays `active`).
-  // Release → engine resumes at the same speed automatically.
-  // Threshold of 140ms avoids interfering with normal taps / swipes.
+  // ── Manual-control pause ───────────────────────────────────────────────
+  // While autoscroll is active, the reader's own touch, drag, wheel or key
+  // scroll pauses it at once (engine stop, state stays `active`), and it moves
+  // again MANUAL_SCROLL_RESUME_MS after the last such input.
+  // A 140ms hold threshold keeps plain taps from pausing.
   useEffect(() => {
     if (!active) return;
     const el = targetRef?.current;
     if (!el) return; // iframe case is handled inside the iframe bridge
 
     let holdTimer: number | null = null;
+    let resumeTimer: number | null = null;
     let paused = false;
+    let down = false;
     let startY = 0;
     let startX = 0;
 
     const clearTimer = () => {
       if (holdTimer != null) { window.clearTimeout(holdTimer); holdTimer = null; }
     };
-    const onDown = (e: TouchEvent | PointerEvent) => {
-      // Ignore presses that start on the FAB itself — it runs its own
-      // hold-to-pause and the two handlers used to fight each other.
-      const tgt = e.target as HTMLElement | null;
-      if (tgt?.closest?.("[data-autoscroll-fab]")) return;
-      const t = (e as TouchEvent).touches?.[0] ?? (e as PointerEvent);
-      startX = t.clientX; startY = t.clientY;
-      clearTimer();
-      holdTimer = window.setTimeout(() => {
-        paused = true;
-        pausedRef.current = true;
-        stop();
-      }, 140);
+    const clearResume = () => {
+      if (resumeTimer != null) { window.clearTimeout(resumeTimer); resumeTimer = null; }
     };
-    const onMove = (e: TouchEvent | PointerEvent) => {
+    const pauseNow = () => {
+      clearResume();
       if (paused) return;
-      const t = (e as TouchEvent).touches?.[0] ?? (e as PointerEvent);
-      if (Math.hypot(t.clientX - startX, t.clientY - startY) > 10) clearTimer();
+      paused = true;
+      pausedRef.current = true;
+      stop();
     };
-    const onUp = () => {
-      clearTimer();
-      if (paused) {
+    const resumeSoon = () => {
+      clearResume();
+      if (!paused || down) return;
+      resumeTimer = window.setTimeout(() => {
+        resumeTimer = null;
+        if (!paused || down) return;
         paused = false;
         pausedRef.current = false;
         // Resume only if still flagged active (user didn't toggle off).
         if (activeRef.current) start();
-      }
+      }, MANUAL_SCROLL_RESUME_MS);
+    };
+    const onControl = (target: EventTarget | null) => !!(target as HTMLElement | null)?.closest?.("[data-autoscroll-fab]");
+    const onDown = (e: TouchEvent | PointerEvent) => {
+      // Ignore presses that start on the FAB itself — it runs its own
+      // hold-to-pause and the two handlers used to fight each other.
+      if (onControl(e.target)) return;
+      const t = (e as TouchEvent).touches?.[0] ?? (e as PointerEvent);
+      startX = t.clientX; startY = t.clientY;
+      down = true;
+      clearResume();
+      clearTimer();
+      holdTimer = window.setTimeout(pauseNow, 140);
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (paused || !down) return;
+      const t = e.touches[0];
+      if (!t) return;
+      // A finger drag is the reader scrolling by hand.
+      if (Math.hypot(t.clientX - startX, t.clientY - startY) > 10) { clearTimer(); pauseNow(); }
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (paused || !down || e.pointerType === "touch") return;
+      if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) { clearTimer(); if (e.buttons > 0) pauseNow(); }
+    };
+    const onUp = () => {
+      clearTimer();
+      down = false;
+      resumeSoon();
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) return; // zoom gesture, not a scroll
+      pauseNow();
+      resumeSoon();
+    };
+    const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (!SCROLL_KEYS.has(e.key) || tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON") return;
+      pauseNow();
+      resumeSoon();
     };
 
-
     el.addEventListener("touchstart", onDown, { passive: true });
-    el.addEventListener("touchmove", onMove, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: true });
     el.addEventListener("touchend", onUp, { passive: true });
     el.addEventListener("touchcancel", onUp, { passive: true });
     el.addEventListener("pointerdown", onDown);
-    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointermove", onPointerMove);
     el.addEventListener("pointerup", onUp);
     el.addEventListener("pointercancel", onUp);
+    // Momentum scrolling after release keeps extending the 1.5s quiet period.
+    const onManualScroll = () => { if (paused && !down) resumeSoon(); };
+    el.addEventListener("scroll", onManualScroll, { passive: true });
+    el.addEventListener("wheel", onWheel, { passive: true });
+    window.addEventListener("keydown", onKey);
     return () => {
       clearTimer();
+      clearResume();
+      // A pause still pending when the listeners go must not leave the engine parked.
+      if (paused) { pausedRef.current = false; if (activeRef.current) start(); }
       el.removeEventListener("touchstart", onDown);
-      el.removeEventListener("touchmove", onMove);
+      el.removeEventListener("touchmove", onTouchMove);
       el.removeEventListener("touchend", onUp);
       el.removeEventListener("touchcancel", onUp);
       el.removeEventListener("pointerdown", onDown);
-      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointermove", onPointerMove);
       el.removeEventListener("pointerup", onUp);
       el.removeEventListener("pointercancel", onUp);
+      el.removeEventListener("scroll", onManualScroll);
+      el.removeEventListener("wheel", onWheel);
+      window.removeEventListener("keydown", onKey);
     };
   }, [active, targetRef, start, stop, surfaceKey]);
 
