@@ -10,7 +10,7 @@ import VisualAdjustmentsPanel from "./reader/VisualAdjustmentsPanel";
 import { ReaderBackIcon, ReaderDownloadIcon, ReaderFullscreenIcon, ReaderSearchIcon, ReaderTextsIcon } from "./reader/ToolbarIcons";
 import { DEFAULT_VISUAL_ADJUSTMENTS, normalizeVisualAdjustments, visualFilter, VISUAL_ADJUSTMENTS_KEY, type VisualAdjustments } from "@/lib/reader/visualAdjustments";
 import { READER_CHROME_HIDE_MS } from "@/lib/reader/chromeVisibility";
-import { usePdfZoomControls } from "../../hooks/usePdfZoomControls";
+import { isDesktopReader, useIsDesktopReader } from "@/lib/reader/desktopReader";
 
 /* Search is only parsed once the magnifier is tapped — it must never sit in
    the chunk that has to load before the first page paints. */
@@ -92,6 +92,7 @@ export default function DocReaderShell({
   const [landscape, setLandscape] = useState(false);
   /** True when the OS/browser refused the orientation lock and we rotate in CSS. */
   const [pseudoLandscape, setPseudoLandscape] = useState(false);
+  const [localFullPage, setLocalFullPage] = useState(true);
   const [autoActive, setAutoActive] = useState(false);
   const autoActiveRef = useRef(false);
   autoActiveRef.current = autoActive;
@@ -103,8 +104,6 @@ export default function DocReaderShell({
   const [searchOpen, setSearchOpen] = useState(false);
   /** Committed zoom factor reported by the canvas reader (1 = fit width). */
   const [zoom, setZoom] = useState(1);
-  // Admin-gated: on-screen zoom controls are hidden unless enabled.
-  const { enabled: zoomControlsEnabled } = usePdfZoomControls();
   const isMobile = useIsMobile();
   /** Rotation frame / fullscreen element, so the Notes sheet rotates with the page. */
   const portalHost = usePortalHost();
@@ -159,6 +158,14 @@ export default function DocReaderShell({
 
   // Synchronously read local position before the viewer mounts, then mirror each
   // scroll-frame update to device storage and IndexedDB for lifecycle recovery.
+  // The browser tab is named after the open document; the previous title returns on close.
+  useEffect(() => {
+    const name = (title || filename || "").trim();
+    if (!name) return;
+    const previous = document.title;
+    document.title = name;
+    return () => { document.title = previous; };
+  }, [title, filename]);
   const savedReadingPosition = useLibraryReadingPosition(itemId);
   const resumeKnown = savedReadingPosition.known;
   const initialPage = savedReadingPosition.legacyPage ?? undefined;
@@ -367,8 +374,28 @@ export default function DocReaderShell({
   /** Local My Library PDFs always open edge-to-edge. The floating toolbar
       keeps every command reachable without bringing back the title strip or
       reserving a status-bar gutter; no platform detection can reintroduce it. */
-  const fullPage = libraryLocalMode || isFullscreen;
+  const fullPage = libraryLocalMode ? localFullPage : isFullscreen;
   const notesAsSheet = isMobile || fullPage || landscapeActive;
+
+  const wasBrowserFullscreenRef = useRef(isFullscreen);
+  useEffect(() => {
+    const wasFullscreen = wasBrowserFullscreenRef.current;
+    wasBrowserFullscreenRef.current = isFullscreen;
+    if (libraryLocalMode && wasFullscreen && !isFullscreen) setLocalFullPage(false);
+  }, [isFullscreen, libraryLocalMode]);
+
+  const toggleReaderFullscreen = useCallback(async () => {
+    if (!libraryLocalMode) {
+      await toggleFullscreen();
+      return;
+    }
+    const next = !localFullPage;
+    setLocalFullPage(next);
+    if (next !== isFullscreen) await toggleFullscreen();
+    setHeaderVisible(true);
+    setFabsVisible(true);
+    scheduleHide();
+  }, [isFullscreen, libraryLocalMode, localFullPage, scheduleHide, toggleFullscreen]);
 
 
   useEffect(() => {
@@ -562,6 +589,11 @@ export default function DocReaderShell({
     return () => document.body.classList.remove("nb-doc-reader-open");
   }, [libraryLocalMode]);
 
+  useLayoutEffect(() => {
+    document.body.classList.toggle("nb-doc-reader-loading", !readerReady);
+    return () => document.body.classList.remove("nb-doc-reader-loading");
+  }, [readerReady]);
+
   // Abort any in-flight download on unmount / back so the fetch stops
   // burning bandwidth after the reader closes.
   useEffect(() => () => {
@@ -597,7 +629,8 @@ export default function DocReaderShell({
     // frame's onClick when the click DOES bubble (online PDFs / web preview).
     // Without this guard a single gesture can request two reveal timers.
     if (libraryLocalMode && !readingModeRef.current) {
-      if (!autoActiveRef.current) {
+      // Desktop: a click while autoscroll runs brings every control back, same as when stopped.
+      if (!autoActiveRef.current || isDesktopReader()) {
         setHeaderVisible(true);
         setFabsVisible(true);
         scheduleHide();
@@ -703,9 +736,7 @@ export default function DocReaderShell({
   const handleAutoActiveChange = useCallback((active: boolean) => {
     setAutoActive(active);
     if (active) {
-      if (idleTimer.current) window.clearTimeout(idleTimer.current);
-      setHeaderVisible(false);
-      setFabsVisible(false);
+      scheduleHide();
     } else if (!readingModeRef.current) {
       setHeaderVisible(true);
       setFabsVisible(true);
@@ -714,6 +745,11 @@ export default function DocReaderShell({
   }, [scheduleHide]);
 
   const handleReaderScroll = useCallback(() => {
+    // Engine-driven scroll frames are not user activity: let the existing
+    // three-second timer finish while autoscroll is active.
+    if (autoActiveRef.current) return;
+    // Desktop: scrolling is ordinary activity under the three-second rule; controls do not blink away.
+    if (isDesktopReader()) return;
     if (scrollEndTimer.current) window.clearTimeout(scrollEndTimer.current);
     const panelOpen = searchOpenRef.current || notesOpenRef.current || autoSettingsOpenRef.current || visualPanelOpenRef.current;
     if (!panelOpen && !readingModeRef.current) {
@@ -730,11 +766,29 @@ export default function DocReaderShell({
     }, 180);
   }, [scheduleHide]);
 
+  const revealReaderChrome = useCallback(() => {
+    if (readingModeRef.current) return;
+    setHeaderVisible(true);
+    setFabsVisible(true);
+    scheduleHide();
+  }, [scheduleHide]);
+
+  // Desktop only (>= 1024px): mouse movement, any click (the floating controls
+  // included), wheel and keys show the controls and restart the full three seconds.
+  const desktop = useIsDesktopReader();
+  useEffect(() => {
+    if (!desktop) return;
+    const events = ["mousemove", "pointerdown", "click", "wheel", "keydown"] as const;
+    events.forEach((name) => window.addEventListener(name, revealReaderChrome, { capture: true, passive: true }));
+    return () => events.forEach((name) => window.removeEventListener(name, revealReaderChrome, { capture: true }));
+  }, [desktop, revealReaderChrome]);
+
   return (
     <div
       ref={shellRef}
-      className={`${libraryLocalMode ? (fullPage ? "nb-library-reader-stage" : "bg-background") : "nb-reader-surface"} fixed inset-0 !m-0 z-[60] flex motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150`}
+      className={`${libraryLocalMode ? (fullPage ? "nb-library-reader-stage" : "bg-background") : "nb-reader-surface"} fixed inset-0 !m-0 z-[60] flex`}
       data-testid="doc-reader-shell"
+      data-reader-zoom-scope="true"
       data-library-local={libraryLocalMode ? "true" : undefined}
     >
       {/* Opaque bands behind every safe-area gutter. Only the top band existed
@@ -776,8 +830,9 @@ export default function DocReaderShell({
         className="relative flex min-w-0 flex-1 flex-col"
         style={rotationFrameStyle(pseudoLandscape)}
         {...(pseudoLandscape ? { [ROTATION_FRAME_ATTR]: "true" } : {})}
-        onPointerDownCapture={scheduleHide}
-        onPointerMoveCapture={scheduleHide}
+        onPointerDownCapture={revealReaderChrome}
+        onPointerMoveCapture={revealReaderChrome}
+        onWheelCapture={revealReaderChrome}
         onScrollCapture={handleReaderScroll}
         onClick={handleSurfaceTap}
       >
@@ -789,7 +844,7 @@ export default function DocReaderShell({
           // When hidden we ALSO fade + `invisible` it: on Android WebViews the
           // translate alone left a pale sliver of the bar's safe-area padding
           // across the top of locally-opened (offline) PDFs.
-          className={`${libraryLocalMode ? "relative shrink-0" : "absolute left-0 right-0 top-0"} z-50 flex min-h-[48px] items-center gap-2 border-b bg-card/95 px-3 shadow-sm backdrop-blur transition-[transform,opacity] duration-300 ${
+          className={`${libraryLocalMode ? "relative shrink-0" : "absolute left-0 right-0 top-0"} dark z-50 flex min-h-[48px] items-center gap-2 border-b border-border bg-card/95 px-3 max-[389px]:gap-0.5 max-[389px]:px-1 max-[359px]:gap-0 max-[359px]:px-0 text-foreground shadow-sm backdrop-blur transition-[transform,opacity] duration-300 ${
             headerVisible
               ? "translate-y-0 opacity-100 pointer-events-auto"
               : libraryLocalMode
@@ -863,15 +918,15 @@ export default function DocReaderShell({
           </Button>
           {readerReady && !readingMode && !(fullPage && !libraryLocalMode) && <VisualAdjustmentsPanel value={visual} onChange={changeVisual} onOpenChange={setVisualPanelOpen} />}
           <Button
-            variant={isFullscreen ? "secondary" : "ghost"}
+            variant={fullPage ? "secondary" : "ghost"}
             size="icon"
             onClick={(e) => {
               e.stopPropagation();
               void selectionHaptic();
-              toggleFullscreen();
+              void toggleReaderFullscreen();
             }}
-            aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-            aria-pressed={isFullscreen}
+            aria-label={fullPage ? "Exit fullscreen" : "Enter fullscreen"}
+            aria-pressed={fullPage}
             title="Fullscreen"
             className="h-11 w-11 active:scale-[0.94] transition-transform duration-150 ease-out"
           >
@@ -886,13 +941,13 @@ export default function DocReaderShell({
         {libraryLocalMode && fullPage && (
           <div
             data-testid="reader-fullpage-toolbar"
-            className={`fixed left-2 right-2 top-2 z-[76] flex items-center justify-between rounded-xl border bg-card/95 px-1.5 py-1 text-foreground shadow-md backdrop-blur transition-opacity duration-200 ${
+            className={`dark fixed left-2 right-2 top-2 z-[76] flex items-center justify-between rounded-xl border border-border bg-card/95 px-1.5 py-1 text-foreground shadow-md backdrop-blur transition-opacity duration-200 ${
               // Reading mode hides the toolbar at first, but a tap on the page
               // must bring it back so the pressed Reading-mode button can turn
               // it off again (it used to stay invisible until phone Back).
-              readerReady && headerVisible ? "opacity-100" : "pointer-events-none opacity-0"
+              headerVisible ? "opacity-100 pointer-events-auto" : "pointer-events-none opacity-0"
             }`}
-            aria-hidden={!readerReady || !headerVisible}
+            aria-hidden={!headerVisible}
             onClick={(event) => event.stopPropagation()}
           >
             <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back" className="h-10 w-10">
@@ -953,11 +1008,16 @@ export default function DocReaderShell({
                 {saving ? <Loader2 className="h-5 w-5 animate-spin" /> : <ReaderDownloadIcon className="h-[18px] w-[18px]" />}
               </Button>
             )}
-            {!libraryLocalMode && (
-              <Button variant="ghost" size="icon" onClick={() => void toggleFullscreen()} aria-label="Exit fullscreen" className="h-10 w-10">
-                <ReaderFullscreenIcon className="h-5 w-5" />
-              </Button>
-            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => void toggleReaderFullscreen()}
+              aria-label={fullPage ? "Exit fullscreen" : "Enter fullscreen"}
+              aria-pressed={fullPage}
+              className="h-10 w-10"
+            >
+              <ReaderFullscreenIcon className="h-5 w-5" />
+            </Button>
           </div>
         )}
 
@@ -977,8 +1037,9 @@ export default function DocReaderShell({
         {searchOpen && libraryLocalMode && (
           <Suspense fallback={null}>
             <ReaderSearchBar
-              flow
-              topOffset={0}
+              // Full page: sit just under the floating toolbar, which otherwise covers the bar.
+              flow={!fullPage}
+              topOffset={fullPage ? 62 : 0}
               onClose={() => setSearchOpen(false)}
               onSearch={async (q) => (await viewerRef.current?.findPages(q)) ?? []}
               onJump={(page) => viewerRef.current?.goToPage(page)}
@@ -986,32 +1047,19 @@ export default function DocReaderShell({
           </Suspense>
         )}
 
-        {/* PDF surface — offset only while the floating header is visible so
-            the first page never sits under the header/notch. When the header
-            auto-hides we collapse fully to top:0 (full-bleed under the status
-            bar) — the previous safe-area-inset-top offset left a visible
-            ~24–48 px white strip above the PDF on notched devices. */}
+        {/* PDF surface — always full-bleed. The space for the toolbar lives inside
+            the scroller (topControlsPadding), so nothing moves when controls hide. */}
         <div
-          className={`${libraryLocalMode ? (fullPage ? "absolute inset-0 min-h-0" : "relative min-h-0 flex-1 bg-muted") : "nb-reader-surface absolute inset-x-0 bottom-0 transition-[top] duration-300"}`}
-          style={{
-            // In landscape the page stays full-bleed at top:0 — the floating
-            // header carries its own safe-area padding, and the offset used to
-            // leave a white strip across the top. Measured header height — a
-            // hardcoded 48px was shorter than the real header on notched
-            // devices, leaving a pale strip. The pseudo-landscape rotation now
-            // lives on the frame (parent), never on this surface.
-            top: libraryLocalMode
-              ? undefined
-              : searchOpen && !landscape
-                ? `${headerHeight + 56}px`
-                : headerVisible && !landscape
-                  ? `${headerHeight}px`
-                  : "0px",
-          }}
+          className={`${libraryLocalMode ? (fullPage ? "absolute inset-0 min-h-0" : "relative min-h-0 flex-1 nb-safe-band") : "nb-reader-surface absolute inset-0"} nb-reader-page-band`}
         >
 
 
-          <div className="absolute inset-0" style={{ filter: visualFilter(visual) }}>
+          <div
+            className="absolute inset-0"
+            style={{
+              filter: visualFilter(visual),
+            }}
+          >
           {/* Mounted once the saved page is known (a few ms), so the first paint is already there. */}
           {resumeKnown && <PdfViewer
             ref={viewerRef}
@@ -1024,7 +1072,10 @@ export default function DocReaderShell({
             onPositionChange={savedReadingPosition.onPosition}
             onReady={() => { setReaderReady(true); refreshRefs(); }}
             onZoomChange={setZoom}
+            // Use the full reader height for PDF pages; controls keep their
+            // existing floating positions above the page.
             bottomControlsPadding={0}
+            topControlsPadding={libraryLocalMode ? (fullPage ? 60 : 0) : headerHeight + (searchOpen ? 56 : 0)}
             // Explicit tap forwarding: locally-opened (blob:/capacitor:) PDFs
             // render inside the canvas surface, whose taps were not reaching
             // the frame's onClick — so the header never toggled offline.
@@ -1044,26 +1095,26 @@ export default function DocReaderShell({
           iframeRef={iframeElRef}
           docKey={itemId || url}
           bottomOffset={hideDownload ? 96 : 84}
-          // Keep the same page count and navigation in both reading postures.
+          // Keep the page number on the draggable right-side track in every reader path.
           showPageChip
+          pageChipPlacement="track"
           // Full-page is distraction-free, not control-free: autoscroll must
           // remain reachable in both portrait and landscape.
-          visible={headerVisible || fabsVisible || autoActive || autoSettingsOpen}
+          visible={headerVisible || fabsVisible || autoSettingsOpen}
           // My Library full-page: autoscroll floats over the page so it stays
           // reachable even after the header auto-hides.
           autoScrollAnchorEl={null}
           onActiveChange={handleAutoActiveChange}
           onSettingsOpenChange={setAutoSettingsOpen}
-          pinned={headerVisible || fabsVisible || autoActive || autoSettingsOpen}
+          pinned={headerVisible || fabsVisible || autoSettingsOpen}
         />
 
-        {/* One-handed zoom control — admin-gated, OFF by default.
-            Pinch and double-tap always work regardless of this flag. */}
-        {(zoomControlsEnabled || libraryLocalMode) && (
+        {/* One-handed zoom control (− / + / fit), in every reader and orientation. */}
+        {(
           <ReaderZoomControls
             zoom={zoom}
             visible={readerReady && (headerVisible || fabsVisible) && !readingMode && !searchOpen}
-            allowZoomIn={libraryLocalMode}
+            allowZoomIn
             onZoomBy={(factor) => viewerRef.current?.zoomBy(factor)}
             onFitWidth={() => viewerRef.current?.fitWidth()}
           />
@@ -1101,7 +1152,7 @@ export default function DocReaderShell({
           className={`fixed left-4 z-40 flex h-11 w-11 items-center justify-center rounded-full border border-border bg-background/85 text-foreground shadow-lg backdrop-blur transition-all duration-300 active:scale-95 ${
             // 3s idle rule + hide while autoscroll runs; tap the page to bring it back.
             // My Library: the toolbar already has Rotate, so this one shows only while the toolbar is away.
-            (libraryLocalMode ? readerReady && !readingMode && !headerVisible && fabsVisible : (headerVisible || fabsVisible) && !autoActive)
+            (libraryLocalMode ? readerReady && !readingMode && !headerVisible && fabsVisible : (headerVisible || fabsVisible) && (!autoActive || desktop))
               ? "opacity-100"
               : "pointer-events-none opacity-0"
           }`}
@@ -1114,7 +1165,7 @@ export default function DocReaderShell({
           className={`transition-opacity duration-300 ${
             // 3s idle rule + hide while autoscroll runs; tap the page to bring it back.
             // My Library: the toolbar already has Save, so this one shows only while the toolbar is away.
-            (libraryLocalMode ? readerReady && !readingMode && !headerVisible && fabsVisible : (headerVisible || fabsVisible) && !autoActive && !readingMode)
+            (libraryLocalMode ? readerReady && !readingMode && !headerVisible && fabsVisible : (headerVisible || fabsVisible) && (!autoActive || desktop) && !readingMode)
               ? "opacity-100"
               : "pointer-events-none opacity-0"
           }`}

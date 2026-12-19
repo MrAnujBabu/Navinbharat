@@ -1,17 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo } from "react";
+import { normalizePosition, type ReadingPosition } from "../lib/reader/readingPosition";
 
 /**
  * Persist & restore the last-viewed PDF page per lesson/url.
  * Storage: localStorage["nb:pdf:lastPage"] = { [key]: { page, savedAt } }
- * - Debounced writes (800 ms) to avoid storm during fast scroll.
+ * - Read before paint; write synchronously, including the fractional offset.
+ *   Closing within the old 800 ms debounce window must never lose the latest page.
  * - LRU-capped at 200 entries by savedAt.
  * - Silently no-ops on storage failure (quota / private mode).
  */
 const STORAGE_KEY = "nb:pdf:lastPage";
 const MAX_ENTRIES = 200;
-const WRITE_DEBOUNCE_MS = 800;
 
-type Entry = { page: number; savedAt: number };
+type Entry = { page: number; offset?: number; savedAt: number };
 type Store = Record<string, Entry>;
 
 function readStore(): Store {
@@ -56,41 +57,30 @@ export function usePdfResumePosition(opts: { lessonId?: string | null; url?: str
     return null;
   }, [opts.lessonId, opts.url]);
 
-  const [initialPage, setInitialPage] = useState<number | undefined>(undefined);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastSavedRef = useRef<number>(0);
+  // Reading this in an effect mounted the reader at page 1, then supplied the
+  // saved page on the next paint. Keep this snapshot fixed for each document.
+  const entry = useMemo(() => key ? readStore()[key] : undefined, [key]);
+  const initialPage = entry?.page && entry.page > 1 ? entry.page : undefined;
+  const initialPosition = useMemo(() => entry && typeof entry.offset === "number" ? normalizePosition(entry) : null, [entry]);
 
-  // Restore on key change
-  useEffect(() => {
-    if (!key) {
-      setInitialPage(undefined);
-      return;
-    }
+  const savePosition = useCallback((position: ReadingPosition) => {
+    const normalized = normalizePosition(position);
+    if (!key || !normalized) return;
     const store = readStore();
-    const entry = store[key];
-    setInitialPage(entry?.page && entry.page > 1 ? entry.page : undefined);
+    const prev = store[key];
+    if (prev?.page === normalized.page && prev.offset === normalized.offset) return;
+    store[key] = { ...normalized, savedAt: Date.now() };
+    writeStore(store);
   }, [key]);
 
-  const savePage = useCallback(
-    (page: number) => {
-      if (!key || !page || page < 1) return;
-      if (page === lastSavedRef.current) return;
-      lastSavedRef.current = page;
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      debounceRef.current = setTimeout(() => {
-        const store = readStore();
-        store[key] = { page, savedAt: Date.now() };
-        writeStore(store);
-      }, WRITE_DEBOUNCE_MS);
-    },
-    [key]
-  );
+  // Backward compatibility for readers that still report only a page.
+  const savePage = useCallback((page: number) => {
+    if (!key || !Number.isFinite(page) || page < 1) return;
+    const store = readStore();
+    if (store[key]?.page === page) return;
+    store[key] = { page: Math.floor(page), savedAt: Date.now() };
+    writeStore(store);
+  }, [key]);
 
-  useEffect(() => {
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, []);
-
-  return { initialPage, savePage };
+  return { initialPage, initialPosition, savePage, savePosition };
 }

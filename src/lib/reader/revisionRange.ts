@@ -57,3 +57,11 @@ export function isRevisionRetained(root: HTMLElement | null | undefined, page: n
   const match = /^(\d+)-(\d+)$/.exec(root?.dataset.revisionRetain ?? "");
   return !!match && page >= Number(match[1]) && page <= Number(match[2]);
 }
+
+/** A saved range is kept only when well-formed and, once the page count is known, inside the document. */
+export function validRevisionRange(range: RevisionRange | null | undefined, total?: number): RevisionRange | null {
+  if (!range || !Number.isInteger(range.from) || !Number.isInteger(range.to)) return null;
+  if (range.from < 1 || range.to < range.from) return null;
+  if (total && total > 0 && range.to > total) return null;
+  return range;
+}

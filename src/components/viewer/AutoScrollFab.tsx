@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useRef, useState } from "react";
+import { nextSpeedStep } from "../../lib/reader/speedSteps";
 import { createPortal } from "react-dom";
 import { usePortalHost } from "../../hooks/usePortalHost";
 import { ChevronsDown, ChevronsUp } from "lucide-react";
@@ -8,6 +9,8 @@ import { MAX_SPEED } from "./autoScrollLimits";
 import { parseRevisionRange, validRevisionRange } from "../../lib/reader/revisionRange";
 import { resolveDocumentPageCount } from "../../lib/reader/documentPageCount";
 import { roundLabel } from "../../lib/reader/loopRounds";
+
+const fmtStep = (n: number) => String(Math.round(n * 100) / 100);
 
 /* The settings sheet (FSRS deck options, sliders, forecast) is a second-tap
    surface — loading it lazily keeps the reader's scroll FAB cheap. */
@@ -20,7 +23,9 @@ import { FromBridge, isTrustedBridgeMessage } from "../../lib/reader/bridgeProto
 import { buildShuffleRoute, deckStats, forecastDue } from "../../lib/reader/fsrsScheduler";
 import { DEFAULT_SHUFFLE_PREFS, loadShufflePrefs, saveShufflePrefs, type ShufflePrefs } from "../../lib/reader/shufflePrefs";
 import { loadDeck, resetDeck } from "../../lib/reader/shuffleDeck";
-import { shouldShowAutoScrollFab } from "../../lib/reader/chromeVisibility";
+import { READER_CHROME_HIDE_MS, shouldShowAutoScrollFab } from "../../lib/reader/chromeVisibility";
+import { useReaderChrome } from "../../hooks/useReaderChrome";
+import { DESKTOP_SPEED_STEPS, stepDesktopSpeed, useIsDesktopReader } from "../../lib/reader/desktopReader";
 
 
 interface Props {
@@ -80,6 +85,32 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
   // While looping the arrow follows the live leg (down, then back up).
   const showUp = looping ? loopDir < 0 : reverse;
   const [open, setOpen] = useState(false);
+  const { visible: idleVisible, show: revealFab } = useReaderChrome(READER_CHROME_HIDE_MS);
+  useEffect(() => {
+    const surface = targetRef?.current;
+    if (!surface) return;
+    surface.addEventListener("pointerdown", revealFab, { passive: true });
+    surface.addEventListener("wheel", revealFab, { passive: true });
+    surface.addEventListener("keydown", revealFab);
+    return () => {
+      surface.removeEventListener("pointerdown", revealFab);
+      surface.removeEventListener("wheel", revealFab);
+      surface.removeEventListener("keydown", revealFab);
+    };
+  }, [targetRef, targetRef?.current, revealFab]);
+  useEffect(() => {
+    if (visible) revealFab();
+  }, [visible, revealFab]);
+  // ── Desktop only (>= 1024px) ───────────────────────────────────────────
+  // Mouse movement, clicks, wheel and keys anywhere in the reader restart the
+  // same three-second timer, so this button never hides ahead of the toolbar.
+  const desktop = useIsDesktopReader();
+  useEffect(() => {
+    if (!desktop) return;
+    const events = ["mousemove", "pointerdown", "click", "wheel", "keydown"] as const;
+    events.forEach((name) => window.addEventListener(name, revealFab, { capture: true, passive: true }));
+    return () => events.forEach((name) => window.removeEventListener(name, revealFab, { capture: true }));
+  }, [desktop, revealFab]);
   useEffect(() => { onSettingsOpenChange?.(open); }, [onSettingsOpenChange, open]);
   const [revisionFromText, setRevisionFromText] = useState(() => String(revisionRange?.from ?? ""));
   const [revisionToText, setRevisionToText] = useState(() => String(revisionRange?.to ?? ""));
@@ -252,10 +283,42 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
 
 
 
-  // The running FAB is the only immediate Stop control; never auto-hide it.
-  const effectiveVisible = shouldShowAutoScrollFab(visible, active, open);
+  // The FAB and speed step share the reader's three-second idle hide even while scrolling.
+  const effectiveVisible = shouldShowAutoScrollFab(
+    visible && (anchorEl ? true : idleVisible),
+    active,
+    open,
+  );
   useEffect(() => { onActiveChange?.(active); }, [active, onActiveChange]);
   useEffect(() => { if (!effectiveVisible) setOpen(false); }, [effectiveVisible]);
+  // Desktop: while autoscroll runs the Stop button only dims after the idle time; it stays clickable.
+  const dimmedStop = desktop && active && !effectiveVisible;
+  // Desktop keyboard: Space = start/pause, Up/Down = slower/faster, Esc = stop.
+  useEffect(() => {
+    if (!desktop) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || open) return;
+      const surface = targetRef?.current ?? iframeRef?.current ?? null;
+      if (!surface || !surface.isConnected) return;
+      const t = e.target as HTMLElement | null;
+      const tag = t?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t?.isContentEditable) return;
+      if (e.key === " ") {
+        // Inside a dialog or menu Space keeps its own meaning; reader buttons still answer to Enter.
+        if (t?.closest('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+        e.preventDefault();
+        toggle();
+      } else if (active && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        e.preventDefault();
+        setSpeed(stepDesktopSpeed(speed, e.key === "ArrowDown" ? 1 : -1));
+      } else if (active && e.key === "Escape") {
+        e.preventDefault();
+        toggle();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [desktop, open, active, speed, toggle, setSpeed, targetRef, iframeRef]);
   const pressTimer = useRef<number | null>(null);
   const longPressed = useRef(false);
   const heldPause = useRef(false);
@@ -293,6 +356,7 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
 
   const onPointerDown = (e: React.PointerEvent) => {
     e.stopPropagation();
+    revealFab();
     longPressed.current = false;
     heldPause.current = false;
     startPos.current = { x: e.clientX, y: e.clientY };
@@ -327,6 +391,7 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
   };
   const onPointerUp = (e: React.PointerEvent) => {
     e.stopPropagation();
+    revealFab();
     if (pressTimer.current) window.clearTimeout(pressTimer.current);
     try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     if (heldPause.current) {
@@ -363,6 +428,7 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onClick={(e) => e.stopPropagation()}
+        onFocus={revealFab}
         data-autoscroll-fab="true"
         className={
           anchorEl
@@ -370,7 +436,7 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
                 active ? "bg-primary text-primary-foreground" : "text-foreground"
               }`
             : `fixed right-4 sm:right-5 z-[68] flex h-12 w-12 select-none items-center justify-center rounded-full shadow-lg ring-1 ring-black/10 transition-all duration-200 active:scale-95 ${
-                effectiveVisible ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+                effectiveVisible ? "pointer-events-auto opacity-100" : dimmedStop ? "pointer-events-auto opacity-50" : "pointer-events-none opacity-0"
               } ${
                 active
                   ? "bg-primary text-primary-foreground ring-2 ring-primary"
@@ -394,6 +460,58 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
           </span>
         )}
       </button>
+
+      {/* One-tap speed steps beside the floating button; the full sheet stays on long-press. */}
+      {!anchorEl && desktop && (
+        <div
+          role="group"
+          aria-label="Autoscroll speed"
+          data-testid="autoscroll-speed-options"
+          data-autoscroll-fab="true"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className={`fixed right-20 z-[68] flex h-12 select-none items-center gap-0.5 rounded-full bg-card px-1 shadow-lg ring-1 ring-black/10 transition-all duration-200 ${
+            effectiveVisible ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+          }`}
+          style={{ bottom: `calc(${bottomOffset}px + env(safe-area-inset-bottom, 0px))` }}
+        >
+          {DESKTOP_SPEED_STEPS.map((step) => {
+            const current = Math.abs(speed - step) < 0.005;
+            return (
+              <button
+                key={step}
+                type="button"
+                aria-label={`Autoscroll speed ${fmtStep(step)}x`}
+                aria-pressed={current}
+                onClick={() => { revealFab(); setSpeed(step); }}
+                onFocus={revealFab}
+                className={`flex h-10 min-w-10 items-center justify-center rounded-full px-2 text-sm font-semibold tabular-nums transition-colors active:scale-95 ${
+                  current ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted"
+                }`}
+              >
+                {fmtStep(step)}x
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {!anchorEl && !desktop && (
+        <button
+          type="button"
+          data-testid="autoscroll-speed-step"
+          data-autoscroll-fab="true"
+          aria-label={`Autoscroll speed ${fmtStep(speed)}x, tap to change`}
+          onClick={(e) => { e.stopPropagation(); revealFab(); setSpeed(nextSpeedStep(speed)); }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onFocus={revealFab}
+          className={`fixed right-[4.75rem] sm:right-20 z-[68] flex h-12 min-w-12 select-none items-center justify-center rounded-full bg-card px-2 text-sm font-semibold tabular-nums text-foreground shadow-lg ring-1 ring-black/10 transition-all duration-200 active:scale-95 ${
+            effectiveVisible ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+          }`}
+          style={{ bottom: `calc(${bottomOffset}px + env(safe-area-inset-bottom, 0px))` }}
+        >
+          {fmtStep(speed)}x
+        </button>
+      )}
 
       {open && (
         <Suspense fallback={null}>

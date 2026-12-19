@@ -31,6 +31,8 @@ interface Props {
   keyboardInset?: number;
   /** Page navigation is available in portrait and landscape. */
   showPageChip?: boolean;
+  /** Position for the page number chip. */
+  pageChipPlacement?: "bottom" | "track";
   /** Dock the autoscroll control into the reader header instead of floating it. */
   autoScrollAnchorEl?: HTMLElement | null;
   /** Lets the owning reader keep its chrome visible while settings are open. */
@@ -54,6 +56,7 @@ export default function ReaderOverlays({
   surfaceKey,
   keyboardInset = 0,
   showPageChip = true,
+  pageChipPlacement = "track",
   autoScrollAnchorEl,
   onSettingsOpenChange,
 }: Props): JSX.Element {
@@ -71,7 +74,7 @@ export default function ReaderOverlays({
         onSettingsOpenChange={onSettingsOpenChange}
       />
       {showPageChip && (
-        <PageIndicatorPill key={`pill-${surfaceKey ?? 0}`} targetRef={targetRef} iframeRef={iframeRef} pinned={pinned} />
+        <PageIndicatorPill key={`pill-${surfaceKey ?? 0}`} targetRef={targetRef} iframeRef={iframeRef} pinned={pinned} placement={pageChipPlacement} />
       )}
       {readerDebugEnabled() && (
         <Suspense fallback={null}>

@@ -36,6 +36,8 @@ interface PdfViewerProps {
   onZoomChange?: (zoom: number) => void;
   /** Extra scrollable space after the last page for floating reader controls. */
   bottomControlsPadding?: number;
+  /** Space kept above the first page for a floating toolbar. */
+  topControlsPadding?: number;
   /** Disable the nested loader when a parent shell renders progress. */
   showLoadingOverlay?: boolean;
   readerId?: string;
@@ -73,7 +75,7 @@ const mustUseIframe = (u: string) =>
 
 
 const PdfViewerInner = forwardRef<PdfViewerHandle, PdfViewerProps>(
-  ({ url: rawUrl, title, filename, chromeVisible = true, onSurfaceTap, onFirstByte, initialPage, initialPosition, onPageChange, onPositionChange, onReady, onZoomChange, bottomControlsPadding, showLoadingOverlay = true, readerId }, ref) => {
+  ({ url: rawUrl, title, filename, chromeVisible = true, onSurfaceTap, onFirstByte, initialPage, initialPosition, onPageChange, onPositionChange, onReady, onZoomChange, bottomControlsPadding, topControlsPadding, showLoadingOverlay = true, readerId }, ref) => {
     // Screen protection removed here; only LessonView applies FLAG_SECURE for students.
     useEffect(() => pushPlayerBusy("document"), []);
 
@@ -333,6 +335,7 @@ const PdfViewerInner = forwardRef<PdfViewerHandle, PdfViewerProps>(
             onReady={onReady}
             onZoomChange={onZoomChange}
             bottomControlsPadding={bottomControlsPadding}
+            topControlsPadding={topControlsPadding}
 
           />
         </div>
@@ -357,7 +360,10 @@ const PdfViewerInner = forwardRef<PdfViewerHandle, PdfViewerProps>(
           minHeight: "60vh",
           transition: "height 250ms ease",
         }
-      : {};
+      : topControlsPadding
+        // An embedded page cannot be padded from outside, so the frame itself starts below the toolbar.
+        ? { top: `calc(${topControlsPadding}px + var(--nb-reader-top-inset, 0px))`, height: `calc(100% - ${topControlsPadding}px - var(--nb-reader-top-inset, 0px))` }
+        : {};
 
 
     return (

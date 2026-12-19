@@ -31,6 +31,11 @@ describe("center-anchored reading positions", () => {
     expect(normalizePosition({ page: 0, offset: 0.5 })).toBeNull();
   });
 
+  it("saves the last page at the end even when it is shorter than half a viewport", () => {
+    const shortLast = [{ top: 0, height: 1000 }, { top: 1012, height: 20 }];
+    expect(positionAtCenter(2, (i) => shortLast[i] ?? null, 632, 400, 632)).toEqual({ page: 2, offset: 0 });
+  });
+
   it("mirrors saved positions synchronously for the next open", () => {
     const values = new Map<string, string>();
     const storage = {

@@ -1,9 +1,10 @@
-import { readPageLayout } from "@/lib/reader/pageLayout";
+import { PAGE_LAYOUT_EVENT, readPageGeometry, readPageLayout } from "@/lib/reader/pageLayout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePortalHost } from "../../hooks/usePortalHost";
 import { ChevronUp, ChevronDown } from "lucide-react";
 import { tapHaptic, selectionHaptic } from "../../lib/native/haptics";
+import { positionAtCenter } from "../../lib/reader/readingPosition";
 import { recordDiagnostic } from "../../lib/freezeDiagnostics";
 
 /** Track starts below the reader header so the chip never sits on the toolbar. */
@@ -49,6 +50,36 @@ function postToReader(
 }
 
 
+/**
+ * The page under the middle of the viewport (nearest page when the middle sits in a gap).
+ * The very top always reads page 1 and the very end always reads the last page, so a
+ * short final page still shows N/N.
+ */
+export function pageAtMidpoint(
+  pages: ReadonlyArray<{ page: number; top: number; bottom: number }>,
+  scrollTop: number,
+  viewportHeight: number,
+  maxScroll: number,
+): number {
+  if (!pages.length) return 1;
+  if (maxScroll > 2 && scrollTop >= maxScroll - 1) return pages[pages.length - 1].page;
+  if (scrollTop <= 0) return pages[0].page;
+  const mid = scrollTop + viewportHeight / 2;
+  let best = pages[0];
+  let bestDistance = Infinity;
+  for (const p of pages) {
+    const distance = mid < p.top ? p.top - mid : mid > p.bottom ? mid - p.bottom : 0;
+    if (distance < bestDistance) { best = p; bestDistance = distance; }
+    if (distance === 0) break;
+  }
+  return best.page;
+}
+
+/** Page-arrow target, relative to the page the number currently names. */
+export function steppedPage(current: number, delta: 1 | -1, total: number): number {
+  return Math.max(1, Math.min(total, current + delta));
+}
+
 interface Props {
   /** Same-origin scroller (canvas reader). */
   targetRef?: React.RefObject<HTMLElement | null>;
@@ -58,6 +89,8 @@ interface Props {
   idleMs?: number;
   /** Keep the chip on screen regardless of idle (reader chrome is visible). */
   pinned?: boolean;
+  /** "bottom": small chip above the bottom controls, nothing near the top. "track": draggable chip on the right edge. */
+  placement?: "bottom" | "track";
 }
 
 interface PageState {
@@ -82,6 +115,7 @@ export default function PageIndicatorPill({
   iframeRef,
   idleMs = 1200,
   pinned = false,
+  placement = "track",
 }: Props): JSX.Element | null {
   const host = usePortalHost();
   const [state, setState] = useState<PageState | null>(null);
@@ -169,19 +203,21 @@ export default function PageIndicatorPill({
 
   const compute = useCallback(
     (el: HTMLElement) => {
-      measure(el, performance.now());
-      const pages = pagesRef.current;
-      if (!pages.length) return;
-      const viewTop = el.scrollTop;
-      const viewBottom = viewTop + el.clientHeight;
-      const visible = pages.filter((p) => p.bottom > viewTop + 4 && p.top < viewBottom - 4);
-      const list = visible.length ? visible : [pages[0]];
-      const first = list[0].page;
-      setState({
-        first,
-        last: list[list.length - 1].page,
-        total: pages.length,
-      });
+      const geometry = readPageGeometry(el);
+      let first: number;
+      let total: number;
+      if (geometry) {
+        // O(log N), without allocating a list of thousands of boxes on each frame.
+        first = positionAtCenter(geometry.count, geometry.boxAt, el.scrollTop, el.clientHeight, el.scrollHeight - el.clientHeight)?.page ?? 1;
+        total = geometry.count;
+      } else {
+        measure(el, performance.now());
+        const pages = pagesRef.current;
+        if (!pages.length) return;
+        first = pageAtMidpoint(pages, el.scrollTop, el.clientHeight, el.scrollHeight - el.clientHeight);
+        total = pages.length;
+      }
+      setState((prev) => prev?.first === first && prev.total === total ? prev : { first, last: first, total });
       const max = el.scrollHeight - el.clientHeight;
       setFraction(max > 2 ? Math.max(0, Math.min(1, el.scrollTop / max)) : 0);
       noteDirection(el.scrollTop, 2);
@@ -204,9 +240,12 @@ export default function PageIndicatorPill({
       });
     };
     el.addEventListener("scroll", onScroll, { passive: true });
+    // Width/zoom/page-size corrections invalidate geometry immediately, not 500ms later.
+    const onLayout = () => { measuredAt.current = 0; compute(el); };
+    el.addEventListener(PAGE_LAYOUT_EVENT, onLayout);
     // Seed once so the first reveal already has a number.
     compute(el);
-    return () => el.removeEventListener("scroll", onScroll);
+    return () => { el.removeEventListener("scroll", onScroll); el.removeEventListener(PAGE_LAYOUT_EVENT, onLayout); };
     // `targetRef.current` intentionally omitted: ref mutations don't re-render.
     // Mount sites remount this component (surfaceTick key) when the surface
     // resolves, which is what re-runs this effect.
@@ -260,11 +299,10 @@ export default function PageIndicatorPill({
         const pages = pagesRef.current;
 
         if (!pages.length) return;
-        const cur = el.scrollTop;
-        const next =
-          delta > 0
-            ? pages.find((p) => p.top > cur + 4)
-            : [...pages].reverse().find((p) => p.top < cur - 4);
+        // Step from the page the chip names, not from the top-edge sliver or toolbar space.
+        const current = pageAtMidpoint(pages, el.scrollTop, el.clientHeight, el.scrollHeight - el.clientHeight);
+        const wanted = steppedPage(current, delta, pages.length);
+        const next = pages.find((p) => p.page === wanted);
         const prevBehavior = el.style.scrollBehavior;
         el.style.scrollBehavior = "auto";
         el.scrollTop = next ? Math.max(0, next.top) : delta > 0 ? el.scrollHeight : 0;
@@ -454,17 +492,24 @@ export default function PageIndicatorPill({
 
   const node = (
     <div
-      className={`pointer-events-none fixed right-2 z-[67] flex max-w-[calc(100%-1rem)] -translate-y-1/2 flex-row items-center transition-opacity duration-200 ${
-        visible ? "opacity-100" : "opacity-0"
-      }`}
-      style={{
-        // Thumb rides the track at the document's scroll fraction, so the chip
-        // stays under the finger while scrubbing (Files-by-Google behaviour).
-        // The track starts below the header, so the chip can never overlap the
-        // toolbar icons or get clipped by the notch band.
-        top: `${trackMetrics().top + fraction * trackMetrics().length}px`,
-        marginRight: "env(safe-area-inset-right, 0px)",
-      }}
+      data-testid="reader-page-chip"
+      className={`pointer-events-none fixed z-[67] flex max-w-[calc(100%-1rem)] flex-row items-center transition-opacity duration-200 ${
+        placement === "bottom" ? "left-2" : "right-2 -translate-y-1/2"
+      } ${visible ? "opacity-100" : "opacity-0"}`}
+      style={
+        placement === "bottom"
+          ? {
+              // Sits above the zoom / save row, clear of the page top and the toolbar.
+              bottom: "calc(env(safe-area-inset-bottom, 0px) + 72px)",
+              marginLeft: "env(safe-area-inset-left, 0px)",
+            }
+          : {
+              // Thumb rides the track at the document's scroll fraction, so the chip
+              // stays under the finger while scrubbing (Files-by-Google behaviour).
+              top: `${trackMetrics().top + fraction * trackMetrics().length}px`,
+              marginRight: "env(safe-area-inset-right, 0px)",
+            }
+      }
       onFocus={() => {
         setFocused(true);
         reveal();
@@ -535,8 +580,8 @@ export default function PageIndicatorPill({
           aria-valuetext={label}
           tabIndex={0}
           onKeyDown={onKeyDown}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
+          onPointerDown={placement === "track" ? onPointerDown : undefined}
+          onPointerMove={placement === "track" ? onPointerMove : undefined}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
           onLostPointerCapture={releaseDrag}

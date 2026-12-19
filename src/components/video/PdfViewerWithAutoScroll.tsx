@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import PdfViewer, { type PdfViewerHandle } from "./PdfViewer";
 import ReaderOverlays from "../viewer/ReaderOverlays";
+import ReaderZoomControls from "../library/reader/ReaderZoomControls";
+import type { ReadingPosition } from "../../lib/reader/readingPosition";
 
 import { useReaderChrome } from "../../hooks/useReaderChrome";
 import { isGoogleDocs, isNotion } from "../../lib/pdfViewerUrl";
+import { useIsDesktopReader } from "../../lib/reader/desktopReader";
 
 
 
@@ -18,18 +21,17 @@ interface Props {
   fabBottomOffset?: number;
   /** Page to restore on open (1-based). */
   initialPage?: number;
+  initialPosition?: ReadingPosition | null;
+  onPositionChange?: (position: ReadingPosition) => void;
+  topControlsPadding?: number;
+  bottomControlsPadding?: number;
   /** Notified when the most-visible page changes (1-based). */
   onPageChange?: (page: number) => void;
   /** Fires once when the active reader surface is ready. */
   onReady?: () => void;
   /** Disable the nested loader when a parent shell renders progress. */
   showLoadingOverlay?: boolean;
-  /**
-   * When true, FAB stays visible regardless of the reader chrome auto-hide
-   * timer. Used on the LessonView attachment surface where the outer
-   * page-chrome hides quickly and would otherwise mask the FAB permanently
-   * until the user manually scrolls the PDF. See mem://features/autoscroll-fab.
-   */
+  /** Places the floating control above the mobile browser gesture bar. */
   alwaysShowFab?: boolean;
   /** Stable identity used to isolate lifecycle events from other mounted readers. */
   readerId?: string;
@@ -48,6 +50,10 @@ export default function PdfViewerWithAutoScroll({
   onFirstByte,
   fabBottomOffset,
   initialPage,
+  initialPosition,
+  onPositionChange,
+  topControlsPadding,
+  bottomControlsPadding,
   onPageChange,
   onReady,
   showLoadingOverlay = true,
@@ -61,7 +67,11 @@ export default function PdfViewerWithAutoScroll({
   const scrollRef = useRef<HTMLElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [, force] = useState(0);
-  const chrome = useReaderChrome(2500);
+  const chrome = useReaderChrome(3000);
+  const [zoom, setZoom] = useState(1);
+  const [ready, setReady] = useState(false);
+  // Desktop only: mouse movement and clicks over the reader also restart the three-second timer.
+  const desktop = useIsDesktopReader();
 
   // Sync the imperative refs into local refs the hook can read.
   useEffect(() => {
@@ -83,18 +93,15 @@ export default function PdfViewerWithAutoScroll({
     };
   }, [url]);
 
-  // Reveal chrome on any scroll inside the reader.
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const onScroll = () => chrome.show();
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scrollRef.current]);
-
   return (
-    <div className={chromeVisible ? "relative h-full w-full" : "absolute inset-0"}>
+    <div
+      className={chromeVisible ? "relative h-full w-full" : "absolute inset-0"}
+      onPointerDownCapture={chrome.show}
+      onPointerUpCapture={chrome.show}
+      onWheelCapture={chrome.show}
+      data-reader-zoom-scope="true"
+      {...(desktop ? { onMouseMoveCapture: chrome.show, onClickCapture: chrome.show } : {})}
+    >
       <PdfViewer
         ref={viewerRef}
         url={url}
@@ -102,14 +109,28 @@ export default function PdfViewerWithAutoScroll({
         filename={filename || title}
         chromeVisible={chromeVisible}
         onDownloaded={onDownloaded}
-        onSurfaceTap={chrome.toggle}
+        onSurfaceTap={chrome.show}
         onFirstByte={onFirstByte}
         initialPage={initialPage}
+        initialPosition={initialPosition}
+        onPositionChange={onPositionChange}
+        topControlsPadding={topControlsPadding}
+        bottomControlsPadding={bottomControlsPadding}
+        onZoomChange={setZoom}
         onPageChange={onPageChange}
-        onReady={onReady}
+        onReady={() => { setReady(true); onReady?.(); }}
         showLoadingOverlay={showLoadingOverlay}
         readerId={readerId}
       />
+      {ready && (
+        <ReaderZoomControls
+          zoom={zoom}
+          visible={chrome.visible}
+          allowZoomIn
+          onZoomBy={(factor) => viewerRef.current?.zoomBy(factor)}
+          onFitWidth={() => viewerRef.current?.fitWidth()}
+        />
+      )}
       {/* Hide FAB only for non-PDF web documents. Drive PDFs are single-path
           proxied canvas now, so autoscroll is always available there. */}
       {(() => {
@@ -120,8 +141,9 @@ export default function PdfViewerWithAutoScroll({
             targetRef={scrollRef}
             iframeRef={iframeRef}
             bottomOffset={effectiveFabOffset}
-            visible={alwaysShowFab || chrome.visible}
-            onActiveChange={chrome.setPinned}
+            visible={ready && chrome.visible}
+            pinned={ready && chrome.visible}
+            docKey={url}
           />
         );
 

@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Maximize2, Minimize2, Download, Bookmark, BookmarkCheck, Loader2 } from "lucide-react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft, Download, Bookmark, BookmarkCheck, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { reportError } from "@/lib/sentry";
 import { Button } from "../ui/button";
@@ -8,6 +8,7 @@ import PdfViewer from "../video/LazyPdfViewer";
 import ReaderProgress from "./ReaderProgress";
 import ReaderErrorOverlay from "./ReaderErrorOverlay";
 
+import { closeReaderHistory } from "../../lib/reader/closeHistory";
 import { usePdfResumePosition } from "../../hooks/usePdfResumePosition";
 
 import { useDownloads } from "../../hooks/useDownloads";
@@ -22,6 +23,8 @@ import { pdfLifecycleMatches, type PdfLifecycleDetail } from "../../lib/pdfLifec
 import { useReaderFullscreen } from "../../hooks/useReaderFullscreen";
 import { useIsMountedRef } from "../../lib/safety";
 import { isNative } from "@/lib/platform";
+import { ReaderFullscreenIcon } from "../library/reader/ToolbarIcons";
+import { READER_CHROME_HIDE_MS } from "../../lib/reader/chromeVisibility";
 
 
 
@@ -36,7 +39,7 @@ interface DocumentReaderProps {
   lessonId?: string | null;
 }
 
-const HIDE_AFTER_MS = 5000;
+const HIDE_AFTER_MS = READER_CHROME_HIDE_MS;
 const ERROR_TIMEOUT_MS = 60000;
 // archive.org serves very large scanned books from throttled CDN nodes; 25 s
 // is a legitimate download window there, so this source gets a longer leash.
@@ -115,7 +118,22 @@ const DocumentReader = memo(
     // Archive.org-only: longer stuck-load window. Every other source keeps 25 s.
     const loadTimeoutMs = isArchiveSource(url) ? ARCHIVE_ERROR_TIMEOUT_MS : ERROR_TIMEOUT_MS;
 
-    const { initialPage, savePage } = usePdfResumePosition({ lessonId, url });
+    const { initialPage, initialPosition, savePosition } = usePdfResumePosition({ lessonId, url });
+
+    useEffect(() => {
+      const previousTitle = document.title;
+      document.title = title || "PDF Document";
+      document.body.classList.add("nb-doc-reader-open");
+      return () => {
+        document.title = previousTitle;
+        document.body.classList.remove("nb-doc-reader-open");
+      };
+    }, [title]);
+
+    useLayoutEffect(() => {
+      document.body.classList.toggle("nb-doc-reader-loading", showSkeleton);
+      return () => document.body.classList.remove("nb-doc-reader-loading");
+    }, [showSkeleton]);
 
     // Kill the Android status-bar strip (clock / battery) while the document
     // reader is open — it used to overlap the first PDF page. Web is a no-op;
@@ -150,9 +168,9 @@ const DocumentReader = memo(
     const scheduleHide = useCallback(() => {
       clearHide();
       if (loadingRef.current) return;
-      const ms = isFullscreen ? 1500 : HIDE_AFTER_MS;
+      const ms = HIDE_AFTER_MS;
       hideTimerRef.current = setTimeout(() => setChromeVisible(false), ms);
-    }, [clearHide, isFullscreen]);
+    }, [clearHide]);
 
     const showChrome = useCallback(() => {
       setChromeVisible(true);
@@ -530,13 +548,7 @@ const DocumentReader = memo(
       // `onBack`. Calling `onBack` directly while the sentinel is still on top
       // makes cleanup issue a second async `history.back()`, which can leave the
       // parent screen briefly blank on Android WebView.
-      if (window.history.state?.pdfFullscreen) {
-        readerHistoryPoppedRef.current = true;
-        window.history.back();
-        onBack();
-        return;
-      }
-      onBack();
+      closeReaderHistory(window.history.state, readerHistoryTokenRef.current, () => window.history.back(), onBack);
     }, [onBack]);
 
     const handleRetry = useCallback(() => {
@@ -628,7 +640,7 @@ const DocumentReader = memo(
     return (
       <div
         ref={rootRef}
-        className="fixed inset-0 bg-background flex flex-col overflow-hidden"
+        className="dark nb-reader-surface fixed inset-0 z-[60] flex flex-col overflow-hidden"
       >
         {/* Auto-hiding header */}
         <header
@@ -639,7 +651,7 @@ const DocumentReader = memo(
             "absolute top-0 left-0 right-0 z-40 bg-card/95 backdrop-blur border-b",
             "flex items-center gap-2 px-3 py-3 shadow-sm safe-area-top",
             "transition-transform duration-300 ease-out will-change-transform",
-            chromeVisible && !showSkeleton ? "translate-y-0 pointer-events-auto" : "-translate-y-full pointer-events-none"
+            chromeVisible ? "translate-y-0 pointer-events-auto" : "-translate-y-full pointer-events-none"
           )}
         >
 
@@ -704,11 +716,7 @@ const DocumentReader = memo(
             aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
             className="min-h-[44px] min-w-[44px]"
           >
-            {isFullscreen ? (
-              <Minimize2 className="h-5 w-5" />
-            ) : (
-              <Maximize2 className="h-5 w-5" />
-            )}
+            <ReaderFullscreenIcon className="h-5 w-5" />
           </Button>
 
         </header>
@@ -740,11 +748,10 @@ const DocumentReader = memo(
             onFirstByte={markFirstByte}
             onReady={markPdfProgress}
             initialPage={initialPage}
-            onPageChange={(p) => {
-              // Visibility tracks reading position only. It can happen before
-              // PDF.js paints the canvas, so it must not dismiss the overlay.
-              savePage(p);
-            }}
+            initialPosition={initialPosition}
+            onPositionChange={savePosition}
+            topControlsPadding={76}
+            bottomControlsPadding={0}
           />
 
           {showSkeleton && !errorMsg && (

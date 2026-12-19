@@ -397,6 +397,11 @@ body[data-lovable-dialog-open="true"] [data-floating-fab="true"] {
     background: #000 !important;
     overscroll-behavior: none;
   }
+  body.nb-doc-reader-loading,
+  body.nb-doc-reader-open.nb-doc-reader-loading,
+  body.nb-library-reader-fullpage.nb-doc-reader-loading {
+    background: hsl(38 30% 97.5%) !important;
+  }
   /* My Library fullscreen owns every WebView pixel. Use the same black floor
      as the immersive Android bars and the video player: the previous muted
      (near-white) floor was itself the white strip around dark PDF pages. */
@@ -408,6 +413,15 @@ body[data-lovable-dialog-open="true"] [data-floating-fab="true"] {
   }
   html:has(body.nb-library-reader-fullpage) {
     background: #000 !important;
+  }
+  html:has(body.nb-doc-reader-loading) {
+    background: hsl(38 30% 97.5%) !important;
+  }
+  /* The reader stage mounts a frame before its loading overlay: keep that frame
+     the same warm white instead of flashing the viewer's black floor. */
+  body.nb-doc-reader-loading .nb-library-reader-stage,
+  body.nb-doc-reader-loading .nb-reader-surface {
+    background-color: hsl(38 30% 97.5%);
   }
   /* Local-library full page owns the complete visual viewport. Do not reserve
      stale Android status/navigation-bar measurements here: those synthetic
@@ -421,13 +435,13 @@ body[data-lovable-dialog-open="true"] [data-floating-fab="true"] {
     overflow: hidden;
     background-color: #000;
   }
-  /* Only the actual reader floor is black. Loading, dialogs and controls
-     retain their semantic backgrounds; never blanket-override bg-* utilities. */
+  /* The loaded page canvas stays dark; opening overlays use the requested
+     light surface before fading into the reader. */
   .nb-library-reader-stage .nb-pdf-surface {
     background-color: hsl(var(--reader-band));
   }
   .nb-library-reader-stage [aria-busy="true"] {
-    background-color: hsl(var(--background));
+    background-color: hsl(38 30% 97.5%);
   }
   .nb-autoscroll-backdrop .nb-autoscroll-panel {
     max-height: 85%;
@@ -461,6 +475,15 @@ body[data-lovable-dialog-open="true"] [data-floating-fab="true"] {
 }
 
 @layer utilities {
+  .nb-reader-loading-light {
+    color-scheme: light;
+    --background: 38 30% 97.5%;
+    --foreground: 220 25% 14%;
+    --muted-foreground: 220 12% 42%;
+    --border: 36 14% 88%;
+    --primary: 218 65% 38%;
+  }
+
   /* Opaque band painted behind a safe-area gutter in the reader. Semantic
      utility instead of a raw `bg-black` so the design-token guard stays clean
      and the reader chrome colour is changeable in one place. */
@@ -1292,6 +1315,21 @@ body.nb-screenshot-shield-active [data-lesson-root] [contenteditable="true"] {
 .nb-page-slot {
   background-color: var(--nb-slot-bg, var(--nb-doc-bg, transparent));
   contain: layout paint;
+}
+.nb-pdf-surface.nb-pdf-page-background {
+  background-color: var(--nb-doc-bg, #000);
+}
+[data-slot-tone="light"].nb-pdf-page-background {
+  background-color: var(--nb-doc-bg, #fff) !important;
+}
+[data-slot-tone="dark"].nb-pdf-page-background {
+  background-color: var(--nb-doc-bg, #18181b) !important;
+}
+.nb-reader-page-band:has(.nb-pdf-page-background[data-slot-tone="light"]) {
+  background-color: #fff;
+}
+.nb-reader-page-band:has(.nb-pdf-page-background[data-slot-tone="dark"]) {
+  background-color: #18181b;
 }
 .nb-slot-num {
   position: absolute;

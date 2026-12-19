@@ -17,6 +17,7 @@ export function positionAtCenter(
   boxAt: (index: number) => SlotBox | null,
   scrollTop: number,
   viewportHeight: number,
+  maxScroll?: number,
 ): ReadingPosition | null {
   if (count <= 0) return null;
   const mid = scrollTop + Math.max(0, viewportHeight) / 2;
@@ -26,7 +27,10 @@ export function positionAtCenter(
     const probe = (lo + hi + 1) >> 1;
     if ((boxAt(probe)?.top ?? 0) <= mid) lo = probe; else hi = probe - 1;
   }
-  let index = lo;
+  // Same edge rule as the counter: even a short final page is N/N at the end.
+  let index = maxScroll != null && maxScroll > 2 && scrollTop >= maxScroll - 1
+    ? count - 1
+    : scrollTop <= 0 ? 0 : lo;
   let box = boxAt(index);
   if (!box) return null;
   // In the inter-page gap, use the same nearest-page rule as the visible counter.
