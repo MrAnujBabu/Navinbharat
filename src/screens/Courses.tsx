@@ -33,7 +33,7 @@ const Courses = () => {
   // Cached course lesson stats — was the #1 slow query (20.5s total across 636 calls).
   // 5min staleTime dedupes across every Courses mount / tab return.
   const { data: lessonCounts = {} } = useQuery({
-    queryKey: ["course-lesson-stats"],
+    queryKey: ["course-lesson-stats", user?.id],
     queryFn: async () => {
       const { data, error } = await supabase.rpc("get_course_lesson_stats");
       if (error) throw error;
@@ -59,7 +59,7 @@ const Courses = () => {
   // Now: react-query cache + narrow column list + a single batched
   // createSignedUrls call.
   const { data: courseList = [], isLoading: loading } = useQuery({
-    queryKey: ["courses-catalog"],
+    queryKey: ["courses-catalog", user?.id],
     queryFn: async (): Promise<CourseProps[]> => {
       const { data, error } = await supabase
         .from("courses")

@@ -1,3 +1,4 @@
+import { useCourseDrillHistory } from "../hooks/useCourseDrillHistory";
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { reportError } from "@/lib/sentry";
 import { useNavigate, useParams, useSearchParams } from "@/lib/router-compat";
@@ -637,45 +638,7 @@ const MyCourseDetail = () => {
     return false;
   }, [selectedLesson, selectedChapterId, parentChapterStack, handleClosePlayer]);
 
-  // Overlay sentinel: while the user is drilled into a lesson or chapter,
-  // push ONE history entry so the Android hardware back button pops one
-  // in-page level instead of leaving the route entirely.
-  //
-  // CRITICAL: we must not re-push / re-pop on every internal drill change
-  // (e.g. Tense → Tense/Present). Doing so causes `history.back()` in the
-  // cleanup to fire a popstate that the freshly-mounted listener catches,
-  // which then runs `closeOneLevel` and kicks the user back out of the
-  // folder they just entered. So: track the sentinel via refs and only
-  // mutate history on the drilled ↔ not-drilled transition.
-  const isDrilled = Boolean(selectedLesson || selectedChapterId);
-  const sentinelActiveRef = useRef(false);
-  const closeOneLevelRef = useRef(closeOneLevel);
-  useEffect(() => { closeOneLevelRef.current = closeOneLevel; }, [closeOneLevel]);
-
-  useEffect(() => {
-    if (!isDrilled) return;
-    if (sentinelActiveRef.current) return; // already mounted, keep one sentinel
-    sentinelActiveRef.current = true;
-    window.history.pushState({ overlay: true }, "");
-    const onPop = () => {
-      // Ignore pops caused by a NESTED overlay closing (DocReaderShell,
-      // player fullscreen, dialogs). Our drill sentinel is still on top,
-      // so history.state is still {overlay:true} — user did not intend to
-      // leave the drill.
-      if (window.history.state?.overlay) return;
-      closeOneLevelRef.current();
-    };
-    window.addEventListener("popstate", onPop);
-    return () => {
-      window.removeEventListener("popstate", onPop);
-      sentinelActiveRef.current = false;
-      if (window.history.state?.overlay) {
-        // Pop the sentinel we pushed so the back stack is balanced.
-        window.history.back();
-      }
-    };
-  }, [isDrilled]);
-
+  useCourseDrillHistory(Boolean(selectedLesson || selectedChapterId), closeOneLevel);
 
   // ── Toggle complete (works for VIDEO/PDF/DPP/NOTES/TEST) ─────────────────
   // Reads completed-set + lessons through refs so the callback identity stays

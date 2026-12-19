@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, memo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { reportError } from "@/lib/sentry";
 import { useNavigate } from "@/lib/router-compat";
 import { tapHaptic, selectionHaptic } from "@/lib/native/haptics";
@@ -287,9 +288,8 @@ const MyCourses = () => {
   const { user } = useAuth();
   const { toast } = useToast();
   
-  const [courses, setCourses] = useState<EnrolledCourse[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [fetchError, setFetchError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const coursesKey = ["my-courses", user?.id] as const;
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [priceFilter, setPriceFilter] = useState<PriceFilter>("all");
@@ -302,10 +302,9 @@ const MyCourses = () => {
   useEffect(() => { setConfirmText(""); }, [deleteTarget]);
 
   // ── useCallback so useEffect dep array is stable ──────────────────────────
-  const fetchEnrolledCourses = useCallback(async () => {
-    if (!user) { setLoading(false); return; }
+  const loadEnrolledCourses = useCallback(async (): Promise<EnrolledCourse[]> => {
+    if (!user) return [];
     try {
-      setFetchError(null);
       // ── 3 queries → 2 parallel groups (enrollments → then progress+lessons) ─
       // Bandwidth: trim enrollments + courses(*) — this was ~5.7k calls/day,
       // #3 offender in slow_queries. Only fields the card renders below.
@@ -397,26 +396,25 @@ const MyCourses = () => {
         thumbnailUrl: signed[i * 2 + 1],
       }));
 
-      setCourses(enrolledCourses);
+      return enrolledCourses;
 
     } catch (error) {
       reportError(error, { surface: "MyCourses.fetch" });
-      setFetchError(error instanceof Error ? error.message : "Could not load your courses.");
-    } finally {
-      setLoading(false);
+      throw error;
     }
   }, [user]);
 
-  useEffect(() => {
-    fetchEnrolledCourses();
-  }, [fetchEnrolledCourses]);
-
-  // Refetch when window regains focus (e.g., returning from MyCourseDetail)
-  useEffect(() => {
-    const handleFocus = () => fetchEnrolledCourses();
-    window.addEventListener("focus", handleFocus);
-    return () => window.removeEventListener("focus", handleFocus);
-  }, [fetchEnrolledCourses]);
+  const { data: courses = [], isLoading: loading, error, refetch } = useQuery({
+    queryKey: coursesKey,
+    queryFn: loadEnrolledCourses,
+    enabled: !!user,
+    staleTime: 30_000,
+    gcTime: 30 * 60_000,
+    // A revisit paints cached cards immediately; refreshes do not blank them.
+    refetchOnMount: "always",
+  });
+  const fetchError = error && courses.length === 0 ? (error instanceof Error ? error.message : "Could not load your courses.") : null;
+  const fetchEnrolledCourses = useCallback(async () => { await refetch(); }, [refetch]);
 
   // ── Post-purchase arrival reconciliation ──────────────────────────────────
   // A paid course can land here before its enrollment row exists (verify
@@ -469,7 +467,8 @@ const MyCourses = () => {
 
       if (error) throw error;
 
-      setCourses(prev => prev.filter(c => c.enrollmentId !== deleteTarget.enrollmentId));
+      queryClient.setQueryData<EnrolledCourse[]>(coursesKey, prev =>
+        (prev ?? []).filter(c => c.enrollmentId !== deleteTarget.enrollmentId));
       toast({ title: "Enrollment removed ✓", description: `"${deleteTarget.title}" हटा दिया गया।` });
     } catch (err) {
       toast({ title: "Error", description: "Could not remove enrollment. Try again.", variant: "destructive" });
@@ -525,7 +524,7 @@ const MyCourses = () => {
           <div className="min-w-0 flex-1">
             <h1 className="text-xl font-bold text-foreground truncate">My Courses</h1>
             <p className="text-sm text-muted-foreground truncate">
-              {courses.length} {courses.length === 1 ? 'course' : 'courses'} enrolled
+              {loading ? 'Loading your courses…' : `${courses.length} ${courses.length === 1 ? 'course' : 'courses'} enrolled`}
               {duplicateCount > 0 && (
                 <span className="ml-2 text-destructive font-medium">• {duplicateCount} duplicate{duplicateCount > 1 ? 's' : ''} found</span>
               )}
@@ -643,7 +642,7 @@ const MyCourses = () => {
               <p className="text-sm text-muted-foreground mb-6 max-w-md">{fetchError}</p>
               <Button
                 variant="outline"
-                onClick={() => { void tapHaptic("light"); setLoading(true); fetchEnrolledCourses(); }}
+                onClick={() => { void tapHaptic("light"); fetchEnrolledCourses(); }}
                 className="h-11 rounded-xl active:scale-[0.98] transition-transform duration-150"
               >
                 <RefreshCw className="h-4 w-4 mr-2" aria-hidden="true" /> Try Again
