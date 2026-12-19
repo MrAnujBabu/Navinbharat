@@ -34,6 +34,7 @@ import { openResource } from "../../lib/openResource";
 import { requestPdfViaNativeHttp } from "../../lib/nativePdfHttp";
 import { friendlyPdfErrorMessage } from "../../lib/pdfErrorMessage";
 import { MAX_ZOOM, MIN_ZOOM, clampZoom } from "../../lib/pdfZoom";
+import { READER_ZOOM_ATTR, clampDesktopZoom, computeDesktopFitWidth, isDesktopReader, nextDesktopZoomStep, useIsDesktopReader } from "../../lib/reader/desktopReader";
 import { probeDriveBlock, drivePreviewFromViewUrl, drivePreviewFromSource } from "../../lib/driveBlockDiagnosis";
 import { supabase } from "@/integrations/supabase/client";
 import { emitPdfLifecycle } from "../../lib/pdfLifecycle";
@@ -719,8 +720,12 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     // (avoids the brief 800px overshoot that clipped the page on mobile).
     const [pageWidth, setPageWidth] = useState<number>(() => {
       if (typeof window === "undefined") return 800;
+      // Desktop only: fit the reader's width (small side padding) instead of the 1100px mobile cap.
+      if (isDesktopReader()) return computeDesktopFitWidth(window.innerWidth);
       return computeFitPageWidth(window.visualViewport?.width ?? window.innerWidth);
     });
+    /** Desktop/laptop (>= 1024px) rules live behind this flag; phones and tablets never take them. */
+    const desktop = useIsDesktopReader();
 
     // ── Pinch-to-zoom (2-finger). No UI controls. Smooth: live CSS transform
     // during pinch (no React re-render → no flicker), then commit on release
@@ -732,6 +737,8 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     const pagesWrapperRef = useRef<HTMLDivElement>(null);
     const [zoom, setZoom] = useState<number>(() => {
       if (typeof window === "undefined" || phoneViewport) return MIN_ZOOM;
+      // Desktop always opens at fit width.
+      if (isDesktopReader()) return 1;
       const v = parseFloat(localStorage.getItem(ZOOM_KEY) || "");
       // MIN_ZOOM is 1 (= fit width = 100%): below 100% the page renders too
       // small to read on a phone, so 100% is both the default and the floor.
@@ -739,7 +746,8 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       return Number.isFinite(v) && v > 0 ? Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, v)) : MIN_ZOOM;
     });
     const commitZoom = useCallback((next: number) => {
-      const v = clampZoom(next);
+      // Desktop allows 50%–300%; phones and tablets keep 100% as the floor.
+      const v = isDesktopReader() ? clampDesktopZoom(next) : clampZoom(next);
       setZoom(v);
       try { localStorage.setItem(ZOOM_KEY, String(v)); } catch { /* ignore */ }
     }, []);
@@ -836,6 +844,8 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       // page zoom never fires. deltaMode is normalised (Firefox reports lines).
       const onWheel = (e: WheelEvent) => {
         if (!e.ctrlKey) return;
+        // Desktop handles Ctrl + wheel for the whole reader in its own effect below.
+        if (isDesktopReader()) return;
         e.preventDefault();
         const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1);
         const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom * Math.exp(-dy * 0.002)));
@@ -867,6 +877,8 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     // capture stale zoom/page values.
     const zoomRef = useRef(zoom);
     zoomRef.current = zoom;
+    const commitZoomRef = useRef(commitZoom);
+    commitZoomRef.current = commitZoom;
     const numPagesRef = useRef(0);
     /** Computed slot position for jumps (virtualized list); null when pages are measured in the DOM. */
     const jumpBoxRef = useRef<(index: number) => { top: number; height: number } | null>(() => null);
@@ -880,7 +892,13 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       const el = scrollRef.current;
       const visualWidth = window.visualViewport?.width ?? window.innerWidth;
       const visualHeight = window.visualViewport?.height ?? window.innerHeight;
-      setPageWidth(computeFitPageWidth(visualWidth, el?.clientWidth ?? 0, visualHeight));
+      if (isDesktopReader()) {
+        setPageWidth(computeDesktopFitWidth(el?.clientWidth || window.innerWidth));
+      } else {
+        setPageWidth(computeFitPageWidth(visualWidth, el?.clientWidth ?? 0, visualHeight));
+        // A window narrowed from desktop size may still hold a desktop-only zoom below 100%.
+        if (zoomRef.current < MIN_ZOOM) commitZoomRef.current(MIN_ZOOM);
+      }
       // At 100% the document is exactly as wide as its scroll surface. Clear
       // any offset left by pinch-zoom/rotation or the first letters on the
       // left stay clipped even though the zoom pill reads 100%.
@@ -894,7 +912,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
     const zoomAroundCentre = useCallback((next: number) => {
       const el = scrollRef.current;
       const prev = zoomRef.current;
-      const v = clampZoom(next);
+      const v = isDesktopReader() ? clampDesktopZoom(next) : clampZoom(next);
       if (Math.abs(v - prev) < 0.005) return;
       if (el) {
         const vx = el.clientWidth / 2;
@@ -904,6 +922,52 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       }
       commitZoom(v);
     }, [anchorAfterCommit, commitZoom]);
+
+    // ── Desktop zoom input ──────────────────────────────────────────────────
+    // Ctrl + wheel anywhere over the reader and Ctrl +/-/0 zoom the PDF instead
+    // of the browser page. Registered on desktop only.
+    useEffect(() => {
+      if (!desktop) return;
+      const el = surfaceEl;
+      if (!el) return;
+      const scope = el.closest<HTMLElement>("[data-reader-zoom-scope]") ?? el;
+      const usable = () => el.isConnected && el.clientHeight > 0;
+      const onWheel = (e: WheelEvent) => {
+        if (!e.ctrlKey) return;
+        e.preventDefault();
+        if (!usable()) return;
+        const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1);
+        const prev = zoomRef.current;
+        const next = clampDesktopZoom(prev * Math.exp(-dy * 0.002));
+        if (Math.abs(next - prev) < 0.005) return;
+        const r = el.getBoundingClientRect();
+        const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+        const vx = inside ? e.clientX - r.left : el.clientWidth / 2;
+        const vy = inside ? e.clientY - r.top : el.clientHeight / 2;
+        focalRef.current = { cx: el.scrollLeft + vx, cy: el.scrollTop + vy, vx, vy };
+        anchorAfterCommit(prev, next);
+        commitZoom(next);
+      };
+      const onKey = (e: KeyboardEvent) => {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+        const dir = e.key === "+" || e.key === "=" ? 1 : e.key === "-" || e.key === "_" ? -1 : e.key === "0" ? 0 : null;
+        if (dir === null || !usable()) return;
+        e.preventDefault();
+        if (dir === 0) {
+          focalRef.current = null;
+          measureFitWidth();
+          zoomAroundCentre(1);
+        } else {
+          zoomAroundCentre(nextDesktopZoomStep(zoomRef.current, dir));
+        }
+      };
+      scope.addEventListener("wheel", onWheel, { passive: false });
+      window.addEventListener("keydown", onKey);
+      return () => {
+        scope.removeEventListener("wheel", onWheel);
+        window.removeEventListener("keydown", onKey);
+      };
+    }, [desktop, surfaceEl, anchorAfterCommit, commitZoom, measureFitWidth, zoomAroundCentre]);
 
     useImperativeHandle(ref, () => ({
       getScrollEl: () => scrollRef.current,
@@ -2137,6 +2201,7 @@ const FastPdfReader = forwardRef<FastPdfReaderHandle, Props>(
       >
         <div
           ref={setScrollEl}
+          {...(desktop ? { [READER_ZOOM_ATTR]: zoom } : {})}
           data-pdf-page-count={numPages || undefined}
           data-slot-tone={slotTone ?? undefined}
           data-archive-virtualized={isArchiveSource(src) ? "true" : undefined}

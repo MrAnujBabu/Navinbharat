@@ -10,6 +10,7 @@ import VisualAdjustmentsPanel from "./reader/VisualAdjustmentsPanel";
 import { ReaderBackIcon, ReaderDownloadIcon, ReaderFullscreenIcon, ReaderSearchIcon, ReaderTextsIcon } from "./reader/ToolbarIcons";
 import { DEFAULT_VISUAL_ADJUSTMENTS, normalizeVisualAdjustments, visualFilter, VISUAL_ADJUSTMENTS_KEY, type VisualAdjustments } from "@/lib/reader/visualAdjustments";
 import { READER_CHROME_HIDE_MS } from "@/lib/reader/chromeVisibility";
+import { isDesktopReader, useIsDesktopReader } from "@/lib/reader/desktopReader";
 
 /* Search is only parsed once the magnifier is tapped — it must never sit in
    the chunk that has to load before the first page paints. */
@@ -628,7 +629,8 @@ export default function DocReaderShell({
     // frame's onClick when the click DOES bubble (online PDFs / web preview).
     // Without this guard a single gesture can request two reveal timers.
     if (libraryLocalMode && !readingModeRef.current) {
-      if (!autoActiveRef.current) {
+      // Desktop: a click while autoscroll runs brings every control back, same as when stopped.
+      if (!autoActiveRef.current || isDesktopReader()) {
         setHeaderVisible(true);
         setFabsVisible(true);
         scheduleHide();
@@ -746,6 +748,8 @@ export default function DocReaderShell({
     // Engine-driven scroll frames are not user activity: let the existing
     // three-second timer finish while autoscroll is active.
     if (autoActiveRef.current) return;
+    // Desktop: scrolling is ordinary activity under the three-second rule; controls do not blink away.
+    if (isDesktopReader()) return;
     if (scrollEndTimer.current) window.clearTimeout(scrollEndTimer.current);
     const panelOpen = searchOpenRef.current || notesOpenRef.current || autoSettingsOpenRef.current || visualPanelOpenRef.current;
     if (!panelOpen && !readingModeRef.current) {
@@ -769,11 +773,22 @@ export default function DocReaderShell({
     scheduleHide();
   }, [scheduleHide]);
 
+  // Desktop only (>= 1024px): mouse movement, any click (the floating controls
+  // included), wheel and keys show the controls and restart the full three seconds.
+  const desktop = useIsDesktopReader();
+  useEffect(() => {
+    if (!desktop) return;
+    const events = ["mousemove", "pointerdown", "click", "wheel", "keydown"] as const;
+    events.forEach((name) => window.addEventListener(name, revealReaderChrome, { capture: true, passive: true }));
+    return () => events.forEach((name) => window.removeEventListener(name, revealReaderChrome, { capture: true }));
+  }, [desktop, revealReaderChrome]);
+
   return (
     <div
       ref={shellRef}
       className={`${libraryLocalMode ? (fullPage ? "nb-library-reader-stage" : "bg-background") : "nb-reader-surface"} fixed inset-0 !m-0 z-[60] flex`}
       data-testid="doc-reader-shell"
+      data-reader-zoom-scope="true"
       data-library-local={libraryLocalMode ? "true" : undefined}
     >
       {/* Opaque bands behind every safe-area gutter. Only the top band existed
@@ -829,7 +844,7 @@ export default function DocReaderShell({
           // When hidden we ALSO fade + `invisible` it: on Android WebViews the
           // translate alone left a pale sliver of the bar's safe-area padding
           // across the top of locally-opened (offline) PDFs.
-          className={`${libraryLocalMode ? "relative shrink-0" : "absolute left-0 right-0 top-0"} dark z-50 flex min-h-[48px] items-center gap-2 border-b border-border bg-card/95 px-3 text-foreground shadow-sm backdrop-blur transition-[transform,opacity] duration-300 ${
+          className={`${libraryLocalMode ? "relative shrink-0" : "absolute left-0 right-0 top-0"} dark z-50 flex min-h-[48px] items-center gap-2 border-b border-border bg-card/95 px-3 max-[389px]:gap-0.5 max-[389px]:px-1 max-[359px]:gap-0 max-[359px]:px-0 text-foreground shadow-sm backdrop-blur transition-[transform,opacity] duration-300 ${
             headerVisible
               ? "translate-y-0 opacity-100 pointer-events-auto"
               : libraryLocalMode
@@ -1137,7 +1152,7 @@ export default function DocReaderShell({
           className={`fixed left-4 z-40 flex h-11 w-11 items-center justify-center rounded-full border border-border bg-background/85 text-foreground shadow-lg backdrop-blur transition-all duration-300 active:scale-95 ${
             // 3s idle rule + hide while autoscroll runs; tap the page to bring it back.
             // My Library: the toolbar already has Rotate, so this one shows only while the toolbar is away.
-            (libraryLocalMode ? readerReady && !readingMode && !headerVisible && fabsVisible : (headerVisible || fabsVisible) && !autoActive)
+            (libraryLocalMode ? readerReady && !readingMode && !headerVisible && fabsVisible : (headerVisible || fabsVisible) && (!autoActive || desktop))
               ? "opacity-100"
               : "pointer-events-none opacity-0"
           }`}
@@ -1150,7 +1165,7 @@ export default function DocReaderShell({
           className={`transition-opacity duration-300 ${
             // 3s idle rule + hide while autoscroll runs; tap the page to bring it back.
             // My Library: the toolbar already has Save, so this one shows only while the toolbar is away.
-            (libraryLocalMode ? readerReady && !readingMode && !headerVisible && fabsVisible : (headerVisible || fabsVisible) && !autoActive && !readingMode)
+            (libraryLocalMode ? readerReady && !readingMode && !headerVisible && fabsVisible : (headerVisible || fabsVisible) && (!autoActive || desktop) && !readingMode)
               ? "opacity-100"
               : "pointer-events-none opacity-0"
           }`}

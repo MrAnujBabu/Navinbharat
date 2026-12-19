@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MANUAL_SCROLL_RESUME_MS } from "../lib/reader/speedSteps";
+import { autoscrollZoomFactor, isDesktopReader } from "../lib/reader/desktopReader";
 import { toast } from "sonner";
 import { measureRevisionPages, publishRevisionRetention, revisionScrollBounds, revisionDwell, validRevisionRange, type RevisionRange } from "../lib/reader/revisionRange";
 import { revisionRangeFitsMemory } from "../lib/pdfCanvasBudget";
@@ -677,7 +678,8 @@ export function useAutoScroll({ targetRef, iframeRef, docKey, surfaceKey }: Auto
           const prevPos = posRef.current;
           posRef.current = Math.max(
             min,
-            Math.min(max, posRef.current + speedRef.current * dt * dirRef.current)
+            // Desktop: pixels per second scale with zoom so the text passes at the same pace (factor is 1 on phones and tablets).
+            Math.min(max, posRef.current + speedRef.current * dt * dirRef.current * autoscrollZoomFactor(el))
           );
           const whole = Math.floor(posRef.current);
           el.scrollTop = whole;
@@ -1053,6 +1055,8 @@ export function useAutoScroll({ targetRef, iframeRef, docKey, surfaceKey }: Auto
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (!SCROLL_KEYS.has(e.key) || tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON") return;
+      // Desktop: Space and the Up/Down arrows are autoscroll shortcuts (start/pause, speed), not manual scrolling.
+      if (isDesktopReader() && (e.key === " " || e.key === "ArrowUp" || e.key === "ArrowDown")) return;
       pauseNow();
       resumeSoon();
     };

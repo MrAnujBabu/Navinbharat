@@ -473,6 +473,7 @@ const MyCourseDetail = () => {
     ).length,
     dpp: chapterLessons.filter(l => l.lectureType === "DPP").length,
     notes: chapterLessons.filter(l => l.lectureType === "NOTES").length,
+    tests: chapterLessons.filter(l => l.lectureType === "TEST").length,
   }), [chapterLessons, attachmentCounts]);
 
   const filteredSidebarChapters = useMemo(() => {
@@ -1199,7 +1200,7 @@ const MyCourseDetail = () => {
                         className="flex gap-2 overflow-x-auto scrollbar-none flex-1 min-w-0 -mx-1 px-1"
                       >
                         {tabs.map((tab) => {
-                          const count = tabCounts[tab.id];
+                          const count = tabCounts[tab.id] ?? 0;
                           const isActive = activeTab === tab.id;
                           return (
                             <button

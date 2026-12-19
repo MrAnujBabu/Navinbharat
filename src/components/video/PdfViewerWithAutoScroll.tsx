@@ -6,6 +6,7 @@ import type { ReadingPosition } from "../../lib/reader/readingPosition";
 
 import { useReaderChrome } from "../../hooks/useReaderChrome";
 import { isGoogleDocs, isNotion } from "../../lib/pdfViewerUrl";
+import { useIsDesktopReader } from "../../lib/reader/desktopReader";
 
 
 
@@ -69,6 +70,8 @@ export default function PdfViewerWithAutoScroll({
   const chrome = useReaderChrome(3000);
   const [zoom, setZoom] = useState(1);
   const [ready, setReady] = useState(false);
+  // Desktop only: mouse movement and clicks over the reader also restart the three-second timer.
+  const desktop = useIsDesktopReader();
 
   // Sync the imperative refs into local refs the hook can read.
   useEffect(() => {
@@ -96,6 +99,8 @@ export default function PdfViewerWithAutoScroll({
       onPointerDownCapture={chrome.show}
       onPointerUpCapture={chrome.show}
       onWheelCapture={chrome.show}
+      data-reader-zoom-scope="true"
+      {...(desktop ? { onMouseMoveCapture: chrome.show, onClickCapture: chrome.show } : {})}
     >
       <PdfViewer
         ref={viewerRef}

@@ -25,6 +25,7 @@ import { DEFAULT_SHUFFLE_PREFS, loadShufflePrefs, saveShufflePrefs, type Shuffle
 import { loadDeck, resetDeck } from "../../lib/reader/shuffleDeck";
 import { READER_CHROME_HIDE_MS, shouldShowAutoScrollFab } from "../../lib/reader/chromeVisibility";
 import { useReaderChrome } from "../../hooks/useReaderChrome";
+import { DESKTOP_SPEED_STEPS, stepDesktopSpeed, useIsDesktopReader } from "../../lib/reader/desktopReader";
 
 
 interface Props {
@@ -100,6 +101,16 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
   useEffect(() => {
     if (visible) revealFab();
   }, [visible, revealFab]);
+  // ── Desktop only (>= 1024px) ───────────────────────────────────────────
+  // Mouse movement, clicks, wheel and keys anywhere in the reader restart the
+  // same three-second timer, so this button never hides ahead of the toolbar.
+  const desktop = useIsDesktopReader();
+  useEffect(() => {
+    if (!desktop) return;
+    const events = ["mousemove", "pointerdown", "click", "wheel", "keydown"] as const;
+    events.forEach((name) => window.addEventListener(name, revealFab, { capture: true, passive: true }));
+    return () => events.forEach((name) => window.removeEventListener(name, revealFab, { capture: true }));
+  }, [desktop, revealFab]);
   useEffect(() => { onSettingsOpenChange?.(open); }, [onSettingsOpenChange, open]);
   const [revisionFromText, setRevisionFromText] = useState(() => String(revisionRange?.from ?? ""));
   const [revisionToText, setRevisionToText] = useState(() => String(revisionRange?.to ?? ""));
@@ -280,6 +291,34 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
   );
   useEffect(() => { onActiveChange?.(active); }, [active, onActiveChange]);
   useEffect(() => { if (!effectiveVisible) setOpen(false); }, [effectiveVisible]);
+  // Desktop: while autoscroll runs the Stop button only dims after the idle time; it stays clickable.
+  const dimmedStop = desktop && active && !effectiveVisible;
+  // Desktop keyboard: Space = start/pause, Up/Down = slower/faster, Esc = stop.
+  useEffect(() => {
+    if (!desktop) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || open) return;
+      const surface = targetRef?.current ?? iframeRef?.current ?? null;
+      if (!surface || !surface.isConnected) return;
+      const t = e.target as HTMLElement | null;
+      const tag = t?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t?.isContentEditable) return;
+      if (e.key === " ") {
+        // Inside a dialog or menu Space keeps its own meaning; reader buttons still answer to Enter.
+        if (t?.closest('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+        e.preventDefault();
+        toggle();
+      } else if (active && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        e.preventDefault();
+        setSpeed(stepDesktopSpeed(speed, e.key === "ArrowDown" ? 1 : -1));
+      } else if (active && e.key === "Escape") {
+        e.preventDefault();
+        toggle();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [desktop, open, active, speed, toggle, setSpeed, targetRef, iframeRef]);
   const pressTimer = useRef<number | null>(null);
   const longPressed = useRef(false);
   const heldPause = useRef(false);
@@ -397,7 +436,7 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
                 active ? "bg-primary text-primary-foreground" : "text-foreground"
               }`
             : `fixed right-4 sm:right-5 z-[68] flex h-12 w-12 select-none items-center justify-center rounded-full shadow-lg ring-1 ring-black/10 transition-all duration-200 active:scale-95 ${
-                effectiveVisible ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+                effectiveVisible ? "pointer-events-auto opacity-100" : dimmedStop ? "pointer-events-auto opacity-50" : "pointer-events-none opacity-0"
               } ${
                 active
                   ? "bg-primary text-primary-foreground ring-2 ring-primary"
@@ -423,7 +462,40 @@ export default function AutoScrollFab({ targetRef, iframeRef, bottomOffset = 84,
       </button>
 
       {/* One-tap speed steps beside the floating button; the full sheet stays on long-press. */}
-      {!anchorEl && (
+      {!anchorEl && desktop && (
+        <div
+          role="group"
+          aria-label="Autoscroll speed"
+          data-testid="autoscroll-speed-options"
+          data-autoscroll-fab="true"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className={`fixed right-20 z-[68] flex h-12 select-none items-center gap-0.5 rounded-full bg-card px-1 shadow-lg ring-1 ring-black/10 transition-all duration-200 ${
+            effectiveVisible ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+          }`}
+          style={{ bottom: `calc(${bottomOffset}px + env(safe-area-inset-bottom, 0px))` }}
+        >
+          {DESKTOP_SPEED_STEPS.map((step) => {
+            const current = Math.abs(speed - step) < 0.005;
+            return (
+              <button
+                key={step}
+                type="button"
+                aria-label={`Autoscroll speed ${fmtStep(step)}x`}
+                aria-pressed={current}
+                onClick={() => { revealFab(); setSpeed(step); }}
+                onFocus={revealFab}
+                className={`flex h-10 min-w-10 items-center justify-center rounded-full px-2 text-sm font-semibold tabular-nums transition-colors active:scale-95 ${
+                  current ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted"
+                }`}
+              >
+                {fmtStep(step)}x
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {!anchorEl && !desktop && (
         <button
           type="button"
           data-testid="autoscroll-speed-step"
