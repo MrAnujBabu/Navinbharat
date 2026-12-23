@@ -266,6 +266,17 @@ body[data-lovable-dialog-open="true"] [data-floating-fab="true"] {
     background: #000 !important;
     overscroll-behavior: none;
   }
+  /* Markdown floor only: match the paper behind the status inset without changing PDF surfaces. */
+  html:has(body.nb-markdown-reader-open) {
+    background: hsl(var(--background)) !important;
+  }
+  body.nb-markdown-reader-open:not(.nb-scroll-lock) {
+    background: hsl(var(--background)) !important;
+  }
+  html:has(body.nb-markdown-reader-open.nb-markdown-reader-sepia),
+  body.nb-markdown-reader-open.nb-markdown-reader-sepia:not(.nb-scroll-lock) {
+    background: color-mix(in srgb, hsl(var(--background)) 82%, rgb(244 208 144) 18%) !important;
+  }
   body.nb-doc-reader-loading,
   body.nb-doc-reader-open.nb-doc-reader-loading,
   body.nb-library-reader-fullpage.nb-doc-reader-loading {

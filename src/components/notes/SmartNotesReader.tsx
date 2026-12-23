@@ -10,6 +10,7 @@ import { lockOrientation, unlockOrientation } from "../../lib/screenOrientation"
 import { useSmartNote } from "../../hooks/useSmartNote";
 import { useReaderChrome } from "../../hooks/useReaderChrome";
 import { READER_CHROME_HIDE_MS } from "../../lib/reader/chromeVisibility";
+import { useMarkdownReaderBackdrop } from "../../hooks/useMarkdownReaderBackdrop";
 
 /** Reading-mode toggle: tap = sepia theme, long-press (≥450ms) = focus mode. */
 function ReadingToggleButton({
@@ -167,6 +168,7 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
   const [readingMode, setReadingMode] = useState<"off" | "theme" | "focus">(defaultReadingMode ?? "off");
   const isReaderTheme = readingMode !== "off";
   const isFocus = readingMode === "focus";
+  useMarkdownReaderBackdrop(isReaderTheme);
   const [landscape, setLandscape] = useState(false);
   const [saving, setSaving] = useState(false);
   const [autoScrollActive, setAutoScrollActive] = useState(false);
@@ -388,6 +390,7 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
       {/* Scrollable content */}
       <div
         ref={scrollRef}
+        data-autoscroll-screen-pages="true"
         className="absolute inset-0 overflow-y-auto bg-background"
         style={{
           paddingTop: "calc(env(safe-area-inset-top, 0px) + 56px)",

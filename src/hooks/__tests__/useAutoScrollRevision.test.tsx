@@ -36,6 +36,26 @@ function until(check: () => boolean, time = 0) {
   return time;
 }
 describe("real autoscroll range engine", () => {
+  it("uses the PDF page-pause setting at each Markdown screen-page boundary", () => {
+    const root = reader(5, 50, 50);
+    root.dataset.autoscrollScreenPages = "true";
+    expect(resolveDocumentPageCount(root)).toBe(5);
+    const { result } = renderHook(() => useAutoScroll({ targetRef: { current: root } }));
+    act(() => { result.current.setSpeed(20); result.current.setDwell({ enabled: true, parity: "all", seconds: 1 }); result.current.toggle(); });
+
+    let time = 0;
+    for (let i = 0; i < 20 && root.scrollTop !== 50; i += 1) {
+      time += 100;
+      frame(time);
+    }
+    expect(root.scrollTop).toBe(50);
+    frame(time + 500);
+    expect(root.scrollTop).toBe(50);
+    frame(time + 1200);
+    expect(root.scrollTop).toBeGreaterThan(50);
+    expect(result.current.active).toBe(true);
+  });
+
   it("resets speed to 1x and reverse to false while stopping the running engine", () => {
     const root = reader(30, 100, 40);
     const { result } = renderHook(() => useAutoScroll({ targetRef: { current: root }, docKey: "reset" }));
