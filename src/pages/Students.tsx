@@ -1,4 +1,6 @@
-import { useState, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "../contexts/AuthContext";
+import { useState } from "react";
 import Header from "../components/Layout/Header";
 import { supabase } from "../integrations/supabase/client";
 import Sidebar from "../components/Layout/Sidebar";
@@ -24,22 +26,18 @@ const Students = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCourse, setSelectedCourse] = useState("all");
-  const [studentsData, setStudentsData] = useState<StudentProfile[]>([]);
-  const [courses, setCourses] = useState<{ id: number; title: string }[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-
-      // Fetch courses for filter
-      const { data: coursesData } = await supabase.from("courses").select("id, title");
-      setCourses(coursesData || []);
+  const { data, isLoading: loading, error: fetchError, refetch } = useQuery({
+    queryKey: ["students-list", user?.id],
+    enabled: !!user,
+    staleTime: 30_000,
+    gcTime: 30 * 60_000,
+    refetchOnMount: "always",
+    queryFn: async () => {
+      const { data: coursesData, error: coursesError } = await supabase.from("courses").select("id, title");
+      if (coursesError) throw coursesError;
 
       // No FK between enrollments.user_id and profiles.id, so PostgREST cannot
       // embed profiles. Fetch both sides and join in JS.
@@ -50,8 +48,7 @@ const Students = () => {
 
       if (error) {
         logger.error("Error fetching students", error);
-        setStudentsData([]);
-        return;
+        throw error;
       }
 
       const userIds = Array.from(new Set((enrollments || []).map((e: { user_id: string }) => e.user_id).filter(Boolean)));
@@ -61,7 +58,7 @@ const Students = () => {
           .from("profiles")
           .select("id, full_name, email, mobile")
           .in("id", userIds);
-        if (profErr) logger.error("Error fetching students", profErr);
+        if (profErr) throw profErr;
         profileMap = new Map((profs || []).map((p) => [p.id, p]));
       }
 
@@ -84,13 +81,11 @@ const Students = () => {
         if (courseTitle) userMap.get(userId)!.courseTitles.push(courseTitle);
       }
 
-      setStudentsData(Array.from(userMap.values()));
-    } catch (error) {
-      logger.error("Error fetching students", error);
-    } finally {
-      setLoading(false);
-    }
-  };
+      return { students: Array.from(userMap.values()), courses: coursesData ?? [] };
+    },
+  });
+  const studentsData = data?.students ?? [];
+  const courses = data?.courses ?? [];
 
   const filteredStudents = studentsData.filter((student) => {
     const matchesCourse = selectedCourse === "all" || student.courseTitles.some(t => 
@@ -139,7 +134,8 @@ const Students = () => {
             <ListCardSkeleton rows={6} rowHeight={92} showAvatar lines={2} label="Loading students" />
           )}
 
-          {!loading && filteredStudents.length === 0 && (
+          {fetchError && (<div role="alert">Could not load students. <Button onClick={() => void refetch()}>Retry</Button></div>)}
+          {!loading && !fetchError && filteredStudents.length === 0 && (
             <div className="text-center py-12"><p className="text-muted-foreground">No students found.</p></div>
           )}
 

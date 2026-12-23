@@ -85,6 +85,20 @@ interface DashboardSnapshot {
   upcoming_doubts?: { id: string; subject: string; scheduled_at: string; zoom_join_url: string; status: string }[];
 }
 
+interface WarmDashboardSnapshot {
+  userId: string;
+  courses: DashboardCourse[];
+  quizAttempts: QuizAttemptRow[];
+  upcomingDoubts: { id: string; subject: string | null; scheduled_at: string | null; zoom_join_url: string | null; status: string }[];
+}
+
+// Keep only the active account's last successful view in memory. This avoids
+// replacing the dashboard with a full-screen loader on every route revisit;
+// refreshed data is still fetched in the background and nothing is persisted.
+let warmDashboardSnapshot: WarmDashboardSnapshot | null = null;
+const getWarmDashboardSnapshot = (userId?: string) =>
+  userId && warmDashboardSnapshot?.userId === userId ? warmDashboardSnapshot : null;
+
 const isPermissionDenied = (error: { code?: string; message?: string } | null) =>
   error?.code === "42501" ||
   String(error?.message ?? "").toLowerCase().includes("permission denied");
@@ -125,9 +139,20 @@ const Dashboard = () => {
   const { user, profile, role, isAuthenticated, isLoading: authLoading } = useAuth();
   const isOnline = useOnlineStatus();
   const { selectedBatch } = useBatch();
+  const initialSnapshot = getWarmDashboardSnapshot(user?.id);
 
-  const [myCourses, setMyCourses] = useState<DashboardCourse[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [myCourses, setMyCourses] = useState<DashboardCourse[]>(() => initialSnapshot?.courses ?? []);
+  const [loading, setLoading] = useState(() => !initialSnapshot);
+  const [dataOwnerId, setDataOwnerId] = useState<string | null>(() => user?.id ?? null);
+
+  useEffect(() => {
+    const snapshot = getWarmDashboardSnapshot(user?.id);
+    setMyCourses(snapshot?.courses ?? []);
+    setQuizAttempts(snapshot?.quizAttempts ?? []);
+    setUpcomingDoubts(snapshot?.upcomingDoubts ?? []);
+    setDataOwnerId(user?.id ?? null);
+    setLoading(!snapshot);
+  }, [user?.id]);
 
   // The resume card follows the batch picked in the dropdown: show the
   // selected batch's course when enrolled, otherwise fall back to the first
@@ -136,8 +161,8 @@ const Dashboard = () => {
     () => myCourses.find((c) => c.id === selectedBatch?.id) ?? myCourses[0],
     [myCourses, selectedBatch]
   );
-  const [quizAttempts, setQuizAttempts] = useState<QuizAttemptRow[]>([]);
-  const [upcomingDoubts, setUpcomingDoubts] = useState<{ id: string; subject: string | null; scheduled_at: string | null; zoom_join_url: string | null; status: string }[]>([]);
+  const [quizAttempts, setQuizAttempts] = useState<QuizAttemptRow[]>(() => initialSnapshot?.quizAttempts ?? []);
+  const [upcomingDoubts, setUpcomingDoubts] = useState<WarmDashboardSnapshot["upcomingDoubts"]>(() => initialSnapshot?.upcomingDoubts ?? []);
   const [showInstallBanner, setShowInstallBanner] = useState<boolean>(() => {
     const dismissed = safeGet('install-banner-dismissed') === 'true';
     const nav = window.navigator as Navigator & { standalone?: boolean };
@@ -176,7 +201,7 @@ const Dashboard = () => {
 
     const fetchDashboardData = async () => {
       try {
-        setLoading(true);
+        if (!getWarmDashboardSnapshot(user.id)) setLoading(true);
 
         const snap = await fetchDashboardSnapshot(ac.signal);
         if (!alive) return;
@@ -185,6 +210,7 @@ const Dashboard = () => {
         const allLessons = snap.course_lessons ?? [];
         const progressData = snap.user_progress ?? [];
 
+        let enrolled: DashboardCourse[] = [];
         if (enrollments.length > 0) {
           const seenIds = new Set<number>();
           const enrolledRaw = enrollments
@@ -228,23 +254,27 @@ const Dashboard = () => {
             if (!u) return null;
             try { return await resolveContentUrl(u); } catch { return null; }
           };
-          const enrolled = await Promise.all(
+          enrolled = await Promise.all(
             enrolledRaw.map(async (c: DashboardCourse) => ({
               ...c,
               imageUrl: await safeResolve(c.imageUrl),
               thumbnailUrl: await safeResolve(c.thumbnailUrl),
             }))
           );
-          if (!alive) return;
-          setMyCourses(enrolled);
         }
-
-        if (snap.recent_quiz_attempts) {
-          setQuizAttempts(snap.recent_quiz_attempts as QuizAttemptRow[]);
-        }
-        if (snap.upcoming_doubts) {
-          setUpcomingDoubts(snap.upcoming_doubts);
-        }
+        if (!alive) return;
+        const nextQuizAttempts = snap.recent_quiz_attempts ?? [];
+        const nextUpcomingDoubts = snap.upcoming_doubts ?? [];
+        setMyCourses(enrolled);
+        setQuizAttempts(nextQuizAttempts);
+        setUpcomingDoubts(nextUpcomingDoubts);
+        warmDashboardSnapshot = {
+          userId: user.id,
+          courses: enrolled,
+          quizAttempts: nextQuizAttempts,
+          upcomingDoubts: nextUpcomingDoubts,
+        };
+        setDataOwnerId(user.id);
       } catch (error: unknown) {
         if ((error as { name?: string })?.name === "AbortError" || !alive) return;
         // `TypeError: Failed to fetch` is what Chromium raises when the
@@ -262,7 +292,10 @@ const Dashboard = () => {
         }
         logger.error("Dashboard: failed to load dashboard data", error);
       } finally {
-        if (alive) setLoading(false);
+        if (alive) {
+          setDataOwnerId(user.id);
+          setLoading(false);
+        }
       }
     };
 
@@ -278,7 +311,8 @@ const Dashboard = () => {
 
   
 
-  if (loading || authLoading) {
+  const hasWarmDashboard = !!getWarmDashboardSnapshot(user?.id);
+  if (authLoading || dataOwnerId !== (user?.id ?? null) || (loading && !hasWarmDashboard)) {
     return (
       <div className="min-h-dvh flex flex-col items-center justify-center bg-background">
         <div className="relative">

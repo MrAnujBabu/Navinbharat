@@ -69,7 +69,7 @@ export const useNotices = () => {
   const qc = useQueryClient();
 
   const { data: notices = [], isLoading: loading, error, refetch } = useQuery({
-    queryKey: NOTICES_KEY,
+    queryKey: [...NOTICES_KEY, user?.id, isAdmin, isTeacher],
     queryFn: fetchNoticesFromDb,
     // Notices update infrequently — cache for 5 min, keep for 30.
     staleTime: 5 * 60 * 1000,

@@ -1,3 +1,4 @@
+import { myCourseReturnUrl } from "../lib/courseReaderNavigation";
 import { useState, useEffect, useCallback, useRef, useMemo, Suspense } from "react";
 import { mark, measure } from "@/lib/perf/marks";
 import { getErrorMessage } from "@/lib/errorMessage";
@@ -1152,6 +1153,7 @@ const LessonView = () => {
   useEffect(() => {
     const candidates = [
       currentLesson?.class_pdf_url,
+      currentLesson?.video_url,
       ...(lessonPdfs ?? []).map((p: { file_url?: string | null }) => p?.file_url ?? null),
     ].filter((u): u is string => typeof u === "string" && isWarmableSource(u));
     for (const url of candidates.slice(0, 3)) {
@@ -1160,7 +1162,7 @@ const LessonView = () => {
         : (archiveOrgPdfProxyUrl(url) ?? remotePdfProxyUrl(url));
       warmPdfSource(proxied, url);
     }
-  }, [currentLesson?.class_pdf_url, lessonPdfs]);
+  }, [currentLesson?.class_pdf_url, currentLesson?.video_url, lessonPdfs]);
 
 
   // Flush progress on tab-hide / back-press / route teardown so users don't
@@ -1680,11 +1682,7 @@ const LessonView = () => {
     // rebuilt. Must run BEFORE the trail check — otherwise history.back()
     // wins and dumps the user at the course root.
     if (fromMyCourses) {
-      const params = new URLSearchParams();
-      if (chapterParam) params.set('chapter', chapterParam);
-      if (pathParam) params.set('path', pathParam);
-      const qs = params.toString();
-      navigate(`/my-courses/${courseId}${qs ? `?${qs}` : ''}`, { replace: true });
+      navigate(myCourseReturnUrl(courseId, chapterParam, pathParam, currentLesson?.chapter_id), { replace: true });
       return;
     }
     // Prefer the real in-app navigation trail (history path) so Back returns
