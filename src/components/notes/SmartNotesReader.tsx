@@ -81,7 +81,7 @@ function EditableTitle({ value, canEdit, onSave }: { value: string; canEdit: boo
           if (e.key === "Enter") void commit();
           if (e.key === "Escape") { setEditing(false); setDraft(value); }
         }}
-        className="min-w-0 flex-1 truncate rounded-md border border-primary/40 bg-background px-2 py-1 text-sm font-semibold outline-none"
+        className="min-w-0 flex-1 truncate rounded-md border border-primary/40 bg-background px-2 py-1 text-sm font-semibold outline-hidden"
       />
     );
   }
@@ -290,7 +290,11 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
   }, [revealRotate]);
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col bg-background" style={{ isolation: "isolate" }} onClick={handleTap}>
+    <div
+      className="nb-markdown-reader-surface fixed inset-0 z-[60] flex flex-col"
+      style={{ isolation: "isolate", backgroundColor: "var(--nb-markdown-reader-paper, #fffcf0)" }}
+      onClick={handleTap}
+    >
       {/* Top chrome */}
       <header
         // Hidden means gone: a bar that is only slid up leaves its bottom
@@ -411,7 +415,7 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
       <div
         ref={scrollRef}
         data-autoscroll-screen-pages="true"
-        className="absolute inset-0 overflow-y-auto bg-background"
+        className="absolute inset-0 overflow-y-auto bg-transparent"
         style={{
           paddingTop: "calc(env(safe-area-inset-top, 0px) + 56px)",
           // Bottom border = 0 — drop the 96 px reserved gutter so the

@@ -32,8 +32,11 @@ export function cssColorToHex(color: string): string | null {
 
 let statusBarColorQueue: Promise<void> = Promise.resolve();
 
-function syncNativeStatusBarToMarkdownBackdrop(): void {
-  const color = cssColorToHex(getComputedStyle(document.body).backgroundColor);
+function syncNativeStatusBarToMarkdownBackdrop(useReaderSurface = true): void {
+  const surface = useReaderSurface
+    ? document.querySelector<HTMLElement>(".nb-markdown-reader-surface")
+    : null;
+  const color = cssColorToHex(getComputedStyle(surface ?? document.body).backgroundColor);
   if (!color) return;
   // Keep the final native color in sync when a mode switch and close happen
   // while Capacitor is still loading its status-bar plugin.
@@ -50,7 +53,7 @@ export function useMarkdownReaderBackdrop(sepia = false): void {
     body.classList.add("nb-markdown-reader-open");
     return () => {
       body.classList.remove("nb-markdown-reader-open", "nb-markdown-reader-sepia");
-      syncNativeStatusBarToMarkdownBackdrop();
+      syncNativeStatusBarToMarkdownBackdrop(false);
     };
   }, []);
 

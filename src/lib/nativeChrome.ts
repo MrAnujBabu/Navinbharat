@@ -98,14 +98,17 @@ export async function setStatusBarBackground(color: string): Promise<void> {
 }
 
 export async function applyStatusBarForTheme(theme: "light" | "dark") {
+  const markdownReaderOwnsStatusBar = () =>
+    typeof document !== "undefined" && document.body.classList.contains("nb-markdown-reader-open");
+  if (markdownReaderOwnsStatusBar()) return;
   const Capacitor = await getCapacitor();
   if (!Capacitor?.isNativePlatform?.()) return;
-  // A theme flip (or app boot) while the PDF reader owns the system bars must
-  // not reset overlay mode — `setOverlaysWebView({ overlay: false })` makes
-  // Android reserve a status-bar strip again, which is painted with the light
-  // theme colour above the black reader. Bail out entirely while owned.
+  if (markdownReaderOwnsStatusBar()) return;
+  // A theme flip (or app boot) while a reader owns the system bars must not
+  // reset its native chrome. PDF keeps its existing immersive owner; Markdown
+  // keeps the status bar matched to its paper surface.
   const { isImmersiveOwned } = await import("./androidImmersive");
-  if (isImmersiveOwned()) return;
+  if (isImmersiveOwned() || markdownReaderOwnsStatusBar()) return;
   try {
     if (!statusBarMod) statusBarMod = await import("@capacitor/status-bar");
     const { StatusBar, Style } = statusBarMod;
@@ -118,6 +121,7 @@ export async function applyStatusBarForTheme(theme: "light" | "dark") {
     await StatusBar.setStyle({
       style: theme === "dark" ? Style.Dark : Style.Light,
     }).catch(() => {});
+    if (markdownReaderOwnsStatusBar()) return;
     if (Capacitor.getPlatform() === "android") {
       // Match the app's themed surface so the status-bar strip blends with
       // the chrome instead of showing a black bar.

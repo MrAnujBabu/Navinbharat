@@ -6,6 +6,7 @@ import { cssColorToHex, useMarkdownReaderBackdrop } from "../useMarkdownReaderBa
 
 afterEach(() => {
   cleanup();
+  document.querySelector(".nb-markdown-reader-surface")?.remove();
   vi.clearAllMocks();
   document.body.classList.remove("nb-markdown-reader-open", "nb-markdown-reader-sepia");
   document.body.style.removeProperty("background-color");
@@ -20,16 +21,20 @@ describe("Markdown reader backdrop", () => {
 
   it("matches the native status bar to the Markdown surface and restores it on close", async () => {
     document.body.style.backgroundColor = "rgb(251, 249, 247)";
+    const surface = document.createElement("div");
+    surface.className = "nb-markdown-reader-surface";
+    surface.style.backgroundColor = "rgb(255, 252, 240)";
+    document.body.appendChild(surface);
+
     const { rerender, unmount } = renderHook(({ sepia }) => useMarkdownReaderBackdrop(sepia), {
       initialProps: { sepia: false },
     });
-    await waitFor(() => expect(setStatusBarBackground).toHaveBeenLastCalledWith("#fbf9f7"));
+    await waitFor(() => expect(setStatusBarBackground).toHaveBeenLastCalledWith("#fffcf0"));
 
-    document.body.style.backgroundColor = "rgb(249, 242, 228)";
     rerender({ sepia: true });
-    await waitFor(() => expect(setStatusBarBackground).toHaveBeenLastCalledWith("#f9f2e4"));
+    await waitFor(() => expect(setStatusBarBackground).toHaveBeenLastCalledWith("#fffcf0"));
 
-    document.body.style.backgroundColor = "rgb(251, 249, 247)";
+    surface.remove();
     unmount();
     await waitFor(() => expect(setStatusBarBackground).toHaveBeenLastCalledWith("#fbf9f7"));
   });
