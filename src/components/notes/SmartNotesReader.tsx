@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, BookMarked, BookmarkCheck, BookOpen, Copy, Download, Loader2, Pencil, Save, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Copy, Loader2, NotebookPen, Save, X } from "lucide-react";
+import { ReaderBackIcon, ReaderDownloadIcon, ReaderFullscreenIcon, ReaderTextsIcon } from "../library/reader/ToolbarIcons";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { toast } from "sonner";
@@ -9,8 +10,15 @@ import RotatePhoneIcon from "../icons/RotatePhoneIcon";
 import { lockOrientation, unlockOrientation } from "../../lib/screenOrientation";
 import { useSmartNote } from "../../hooks/useSmartNote";
 import { useReaderChrome } from "../../hooks/useReaderChrome";
+import { useMarkdownHighlights } from "../../hooks/useMarkdownHighlights";
 import { READER_CHROME_HIDE_MS } from "../../lib/reader/chromeVisibility";
+import { MARKDOWN_HIGHLIGHT_COLORS, type MarkdownHighlightColor } from "../../lib/reader/markdownTextHighlights";
 import { useMarkdownReaderBackdrop } from "../../hooks/useMarkdownReaderBackdrop";
+import { useReaderFullscreen } from "../../hooks/useReaderFullscreen";
+import { markdownSepiaOverlayColor } from "../../lib/reader/markdownPaper";
+
+// Same toolbar look as the PDF reader: a dark floating bar with evenly spread icons.
+const BAR_BUTTON = "h-10 w-10 shrink-0 max-[359px]:h-9 max-[359px]:w-9";
 
 /** Reading-mode toggle: tap = sepia theme, long-press (≥450ms) = focus mode. */
 function ReadingToggleButton({
@@ -44,22 +52,25 @@ function ReadingToggleButton({
     <Button
       variant={mode !== "off" ? "secondary" : "ghost"}
       size="icon"
+      className={BAR_BUTTON}
       onPointerDown={(e) => { e.stopPropagation(); start(); }}
       onPointerUp={end}
       onPointerLeave={cancel}
       onPointerCancel={cancel}
       onClick={(e) => e.stopPropagation()}
       aria-label="Reading mode (tap: theme, long-press: focus)"
+      aria-pressed={mode !== "off"}
       title="Tap: sepia theme · Long-press: distraction-free"
     >
-      <BookOpen className="h-5 w-5" />
+      <ReaderTextsIcon className="size-9!" />
     </Button>
   );
 }
 
 /** Inline title with pencil-to-edit; commit on Enter / blur, cancel on Esc. */
-function EditableTitle({ value, canEdit, onSave }: { value: string; canEdit: boolean; onSave: (next: string) => Promise<void> | void }) {
+function EditableTitle({ value, canEdit, onSave, onEditingChange }: { value: string; canEdit: boolean; onSave: (next: string) => Promise<void> | void; onEditingChange: (editing: boolean) => void }) {
   const [editing, setEditing] = useState(false);
+  useEffect(() => { onEditingChange(editing); }, [editing, onEditingChange]);
   const [draft, setDraft] = useState(value);
   useEffect(() => { if (!editing) setDraft(value); }, [value, editing]);
   const commit = async () => {
@@ -81,7 +92,7 @@ function EditableTitle({ value, canEdit, onSave }: { value: string; canEdit: boo
           if (e.key === "Enter") void commit();
           if (e.key === "Escape") { setEditing(false); setDraft(value); }
         }}
-        className="min-w-0 flex-1 truncate rounded-md border border-primary/40 bg-background px-2 py-1 text-sm font-semibold outline-hidden"
+        className="min-w-0 flex-1 truncate rounded-full border border-primary/40 bg-background px-3 py-1 text-sm font-semibold outline-hidden"
       />
     );
   }
@@ -89,7 +100,7 @@ function EditableTitle({ value, canEdit, onSave }: { value: string; canEdit: boo
     <button
       type="button"
       onClick={(e) => { e.stopPropagation(); if (canEdit) setEditing(true); }}
-      className="min-w-0 flex-1 truncate text-left text-sm font-semibold hover:text-primary"
+      className="min-w-0 flex-1 truncate px-1 text-left text-sm font-semibold hover:text-primary"
       title={canEdit ? "Tap to rename" : value}
       disabled={!canEdit}
     >
@@ -121,9 +132,6 @@ interface Props {
   onBack: () => void;
   /** Optional save handler — wire to addDownload, downloadFile, etc. */
   onDownload?: () => void | Promise<void>;
-  /** When set, the top bar offers "Save to My Library" (files opened from outside the app). */
-  onSaveToLibrary?: () => void | Promise<void>;
-  savedToLibrary?: boolean;
   /** Wikilink click handler for `[[Name]]` references. */
   onOpenLink?: (name: string) => void;
   /** When provided, reader will load/save the user's personal Smart Note
@@ -134,6 +142,8 @@ interface Props {
   noteId?: string | null;
   /** Pre-arm reading mode when opening the reader (e.g. from a "Reading" shortcut). */
   defaultReadingMode?: "off" | "theme" | "focus";
+  /** Stable local key for Markdown highlights; never used by PDF or Docs readers. */
+  documentKey?: string;
 }
 
 /**
@@ -142,7 +152,7 @@ interface Props {
  * When `lessonId`/`courseId`/`noteId` is supplied, the reader becomes
  * editable and includes an inline title rename control.
  */
-export default function SmartNotesReader({ markdown, title, onBack, onDownload, onSaveToLibrary, savedToLibrary, onOpenLink, lessonId, courseId, noteId, defaultReadingMode }: Props) {
+export default function SmartNotesReader({ markdown, title, onBack, onDownload, onOpenLink, lessonId, courseId, noteId, defaultReadingMode, documentKey }: Props) {
   const isEditable = !!(lessonId || courseId || noteId);
   const { note, loading: noteLoading, saving: noteSaving, save: saveNote, scheduleAutoSave } = useSmartNote({
     lessonId, courseId, noteId, defaultTitle: title,
@@ -158,37 +168,56 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<string>(resolvedMarkdown);
+  const markdownContentRef = useRef<HTMLDivElement>(null);
+  const {
+    selection: highlightSelection,
+    selectionHasHighlight,
+    applySelectionHighlight,
+    removeSelectionHighlight,
+  } = useMarkdownHighlights(markdownContentRef, documentKey, !editing && !(noteLoading && isEditable));
   // Keep draft in sync when the note finishes loading or the source markdown changes.
   useEffect(() => { if (!editing) setDraft(resolvedMarkdown); }, [resolvedMarkdown, editing]);
-  const [chromeVisible, setChromeVisible] = useState(true);
   /** Two-tier reading mode:
    *   - `theme`  : sepia tint + reader typography, chrome still tappable.
-   *   - `focus`  : distraction-free — chrome hidden, FABs hidden, sepia on.
+   *   - `focus`  : sepia, and the page is cleared at once; a tap brings the bar back.
    *   - `off`    : default.
-   *  Tap on the BookOpen button cycles tip→theme→off; long-press jumps to
-   *  `focus`. A short banner pill exits `focus` back to `off`.
+   *  Tapping the reading button toggles theme/off; long-press jumps to `focus`.
    */
   const [readingMode, setReadingMode] = useState<"off" | "theme" | "focus">(defaultReadingMode ?? "off");
   const isReaderTheme = readingMode !== "off";
-  const isFocus = readingMode === "focus";
-  useMarkdownReaderBackdrop(isReaderTheme);
+  useMarkdownReaderBackdrop(isReaderTheme, { ownSystemBars: true });
   const [landscape, setLandscape] = useState(false);
   const [saving, setSaving] = useState(false);
   const [autoScrollActive, setAutoScrollActive] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const idleTimer = useRef<number | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [scrollSettingsOpen, setScrollSettingsOpen] = useState(false);
 
-  const scheduleHide = () => {
-    if (idleTimer.current) window.clearTimeout(idleTimer.current);
-    if (isFocus) return;
-    idleTimer.current = window.setTimeout(() => setChromeVisible(false), READER_CHROME_HIDE_MS);
-  };
-
+  // One idle timer drives the top bar and every floating control.
+  const { visible: chromeVisible, show: showChrome, toggle: toggleChrome, setPinned } = useReaderChrome(READER_CHROME_HIDE_MS);
+  const pinned = editing || renaming || scrollSettingsOpen || (!!highlightSelection && readingMode !== "focus");
+  useEffect(() => { setPinned(pinned); }, [pinned, setPinned]);
+  /** Whether the controls were up when the current touch began (the touch itself reveals them). */
+  const tapStartedVisible = useRef(true);
   useEffect(() => {
-    scheduleHide();
-    return () => { if (idleTimer.current) window.clearTimeout(idleTimer.current); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    window.addEventListener("keydown", showChrome);
+    return () => window.removeEventListener("keydown", showChrome);
+  }, [showChrome]);
+
+  // No ref is attached: the whole document goes fullscreen, so toasts and
+  // body-level controls stay visible and the reader is never remounted.
+  const fullscreenRootRef = useRef<HTMLElement | null>(null);
+  const fullscreen = useReaderFullscreen(fullscreenRootRef);
+  const { toggleFullscreen, isNativeFullscreen } = fullscreen;
+  // In a browser the icon follows the browser itself: the shared helper stops
+  // reporting changes after the preview's double mount.
+  const [browserFullscreen, setBrowserFullscreen] = useState(false);
+  useEffect(() => {
+    const sync = () => setBrowserFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
   }, []);
+  const isFullscreen = isNativeFullscreen ? fullscreen.isFullscreen : browserFullscreen;
 
   useEffect(() => () => { unlockOrientation().catch(() => {}); }, []);
 
@@ -225,11 +254,19 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleTap = () => {
-    if (isFocus || autoScrollActive) return;
-    setChromeVisible((v) => !v);
-    scheduleHide();
+  const handleTap = (e: React.MouseEvent) => {
+    // Only a tap on the page itself toggles; portalled sheets bubble here too.
+    const target = e.target as HTMLElement;
+    if (pinned || !scrollRef.current?.contains(target)) return;
+    if (target.closest("a, button, input, textarea, summary, [role='button']")) return;
+    if (tapStartedVisible.current) toggleChrome();
+    else showChrome();
   };
+
+  const handleAutoScrollChange = useCallback((active: boolean) => {
+    setAutoScrollActive(active);
+    showChrome();
+  }, [showChrome]);
 
   const handleSave = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -268,156 +305,194 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
     }
   };
 
+  const handleApplyHighlight = async (color: MarkdownHighlightColor) => {
+    const saved = await applySelectionHighlight(color);
+    if (!saved) toast.error("Highlight save nahi hua — device storage check karein.");
+  };
+
+  const handleRemoveHighlight = async () => {
+    const saved = await removeSelectionHighlight();
+    if (!saved) toast.error("Highlight remove nahi hua — device storage check karein.");
+  };
+
 
   // Stable ref object for AutoScrollFab.
   const targetRef = useMemo(() => scrollRef, []);
 
-  // Rotate follows the same rule as the auto-scroll control beside it: gone
-  // 3 s after the last touch (in every reading mode, and while auto-scroll
-  // runs), back on a touch, wheel or key press on the page.
-  const { visible: rotateVisible, show: revealRotate } = useReaderChrome(READER_CHROME_HIDE_MS);
-  useEffect(() => {
-    const surface = scrollRef.current;
-    if (!surface) return;
-    surface.addEventListener("pointerdown", revealRotate, { passive: true });
-    surface.addEventListener("wheel", revealRotate, { passive: true });
-    surface.addEventListener("keydown", revealRotate);
-    return () => {
-      surface.removeEventListener("pointerdown", revealRotate);
-      surface.removeEventListener("wheel", revealRotate);
-      surface.removeEventListener("keydown", revealRotate);
-    };
-  }, [revealRotate]);
+  const handleRotate = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = !landscape;
+    setLandscape(next);
+    const ok = next ? await lockOrientation("landscape") : (await unlockOrientation(), true);
+    // A11y feedback so the user knows the tap registered even when
+    // the WebView fails silently (older Android, system orientation off).
+    if (next && !ok) {
+      toast("Rotate device manually — your phone may have auto-rotate disabled.", { duration: 2200 });
+    }
+    showChrome();
+  };
+
+  const chromeClass = `transition-[opacity,visibility] duration-300 ${
+    chromeVisible ? "pointer-events-auto visible opacity-100" : "pointer-events-none invisible opacity-0"
+  }`;
 
   return (
     <div
-      className="nb-markdown-reader-surface fixed inset-0 z-[60] flex flex-col"
-      style={{ isolation: "isolate", backgroundColor: "var(--nb-markdown-reader-paper, #fffcf0)" }}
+      // m-0: the list it opens from spaces its children with margins, which left a pale strip.
+      className="fixed inset-0 z-[60] m-0 flex flex-col bg-background"
+      style={{ isolation: "isolate" }}
       onClick={handleTap}
+      onPointerDownCapture={() => { tapStartedVisible.current = chromeVisible; showChrome(); }}
+      onWheel={showChrome}
     >
-      {/* Top chrome */}
-      <header
-        // Hidden means gone: a bar that is only slid up leaves its bottom
-        // edge and shadow at the top of the page (a pale strip above the
-        // paper, untinted in sepia mode), so it also fades out and stops
-        // painting once the slide ends.
-        className={`safe-area-top absolute left-0 right-0 top-0 z-30 flex min-h-[48px] items-center gap-2 border-b bg-background px-3 shadow-sm transition-[transform,opacity,visibility] duration-300 ${
-          chromeVisible ? "visible translate-y-0 opacity-100" : "pointer-events-none invisible -translate-y-full opacity-0"
-        }`}
-        data-chrome-hidden={chromeVisible ? undefined : "true"}
-        onClick={(e) => e.stopPropagation()}
+      {/* Floating toolbar. The wrapper is transparent, so nothing is left behind when hidden. */}
+      <div
+        className="dark pointer-events-none absolute inset-x-2 z-40 flex flex-col items-center gap-1.5 text-foreground"
+        style={{ top: "calc(env(safe-area-inset-top, 0px) + 8px)" }}
       >
-        <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back">
-          <ArrowLeft className="h-4 w-4" />
-        </Button>
-        <EditableTitle
-          value={note?.title || title}
-          canEdit={isEditable && !!note}
-          onSave={async (next) => {
-            try { await saveNote(note?.content_md ?? "", next); toast.success("Renamed"); }
-            catch (err) { toast.error((err as Error)?.message || "Rename failed"); }
-          }}
-        />
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={(e) => { e.stopPropagation(); void copyText(resolvedMarkdown); }}
-          aria-label="Copy markdown"
-          title="Copy markdown"
+        <header
+          data-testid="markdown-reader-bar"
+          className={`flex w-full items-center justify-between rounded-xl border border-border bg-card/95 px-1.5 py-1 shadow-md backdrop-blur ${chromeClass}`}
+          onClick={(e) => e.stopPropagation()}
         >
-          <Copy className="h-5 w-5" />
-        </Button>
-        {onSaveToLibrary && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={(e) => { e.stopPropagation(); if (!savedToLibrary) void onSaveToLibrary(); }}
-            aria-label={savedToLibrary ? "Saved to My Library" : "Save to My Library"}
-            title={savedToLibrary ? "Saved to My Library" : "Save to My Library"}
-            aria-disabled={savedToLibrary || undefined}
-          >
-            {savedToLibrary ? <BookmarkCheck className="h-5 w-5 text-primary" /> : <BookMarked className="h-5 w-5" />}
+          <Button variant="ghost" size="icon" className={BAR_BUTTON} onClick={onBack} aria-label="Back">
+            <ReaderBackIcon className="h-5 w-5" />
           </Button>
-        )}
-        {isEditable && !editing && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={(e) => { e.stopPropagation(); setDraft(resolvedMarkdown); setEditing(true); setChromeVisible(true); }}
-            aria-label="Edit note"
-            title="Edit note"
-            disabled={noteLoading}
-          >
-            <Pencil className="h-5 w-5" />
-          </Button>
-        )}
-        {isEditable && editing && (
-          <>
+          {isEditable && !editing && (
             <Button
               variant="ghost"
               size="icon"
-              onClick={(e) => { e.stopPropagation(); setEditing(false); setDraft(resolvedMarkdown); }}
-              aria-label="Discard changes"
-              title="Discard"
+              onClick={(e) => { e.stopPropagation(); setDraft(resolvedMarkdown); setEditing(true); }}
+              aria-label="Edit note"
+              className={BAR_BUTTON}
+              title="Edit note"
+              disabled={noteLoading}
             >
-              <X className="h-5 w-5" />
+              <NotebookPen className="h-5 w-5" />
             </Button>
-            <Button
-              variant="default"
-              size="icon"
-              onClick={handleSaveNote}
-              aria-label="Save note"
-              title="Save"
-              disabled={noteSaving}
-            >
-              {noteSaving ? <Loader2 className="h-5 w-5 animate-spin" /> : <Save className="h-5 w-5" />}
-            </Button>
-          </>
-        )}
-        <ReadingToggleButton
-          mode={readingMode}
-          onTap={() => {
-            // Tap cycles: off → theme → off (theme keeps chrome visible).
-            setReadingMode((m) => (m === "off" ? "theme" : "off"));
-          }}
-          onLongPress={() => {
-            // Long-press jumps straight into distraction-free focus mode.
-            setReadingMode("focus");
-            setChromeVisible(false);
-          }}
-        />
-      </header>
-
+          )}
+          {isEditable && editing && (
+            <>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={(e) => { e.stopPropagation(); setEditing(false); setDraft(resolvedMarkdown); }}
+                aria-label="Discard changes"
+                className={BAR_BUTTON}
+                title="Discard"
+              >
+                <X className="h-5 w-5" />
+              </Button>
+              <Button
+                variant="default"
+                size="icon"
+                onClick={handleSaveNote}
+                aria-label="Save note"
+                className={BAR_BUTTON}
+                title="Save"
+                disabled={noteSaving}
+              >
+                {noteSaving ? <Loader2 className="h-5 w-5 animate-spin" /> : <Save className="h-5 w-5" />}
+              </Button>
+            </>
+          )}
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={(e) => { e.stopPropagation(); void copyText(resolvedMarkdown); }}
+            aria-label="Copy markdown"
+            className={BAR_BUTTON}
+            title="Copy markdown"
+          >
+            <Copy className="h-5 w-5" />
+          </Button>
+          <ReadingToggleButton
+            mode={readingMode}
+            onTap={() => {
+              // Tap cycles: off → theme → off (theme keeps chrome visible).
+              setReadingMode((m) => (m === "off" ? "theme" : "off"));
+            }}
+            onLongPress={() => {
+              // Long-press jumps straight into distraction-free focus mode.
+              setReadingMode("focus");
+              toggleChrome();
+            }}
+          />
+          <Button
+            variant="ghost"
+            size="icon"
+            className={BAR_BUTTON}
+            onClick={handleRotate}
+            aria-label={landscape ? "Exit landscape" : "Rotate to landscape"}
+            aria-pressed={landscape}
+            title="Rotate to landscape"
+          >
+            <RotatePhoneIcon className={`h-5 w-5 transition-transform ${landscape ? "rotate-90" : ""}`} />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className={BAR_BUTTON}
+            onClick={handleSave}
+            aria-label="Save Smart Notes"
+            title="Download"
+          >
+            {saving ? <Loader2 className="h-5 w-5 animate-spin" /> : <ReaderDownloadIcon className="h-5 w-5" />}
+          </Button>
+          <Button
+            variant={isFullscreen ? "secondary" : "ghost"}
+            size="icon"
+            className={BAR_BUTTON}
+            onClick={(e) => {
+              e.stopPropagation();
+              void toggleFullscreen();
+              // Entering clears the page right away; a tap brings the controls back.
+              if (!isFullscreen) toggleChrome();
+            }}
+            aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+            aria-pressed={isFullscreen}
+            title="Fullscreen"
+          >
+            <ReaderFullscreenIcon className="h-5 w-5" />
+          </Button>
+        </header>
+        {/* The note's title (tap to rename) sits under the bar, which has no room for it. */}
+        <div
+          className={`flex max-w-[85%] rounded-full border border-border bg-card/95 px-2 py-1 shadow-md backdrop-blur ${chromeClass}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <EditableTitle
+            value={note?.title || title}
+            canEdit={isEditable && !!note}
+            onEditingChange={setRenaming}
+            onSave={async (next) => {
+              try { await saveNote(note?.content_md ?? "", next); toast.success("Renamed"); }
+              catch (err) { toast.error((err as Error)?.message || "Rename failed"); }
+            }}
+          />
+        </div>
+      </div>
 
       {/* Sepia overlay during reading mode (theme + focus) */}
       {isReaderTheme && (
         <div
           className="pointer-events-none absolute inset-0 z-20"
-          style={{ backgroundColor: "rgba(244, 208, 144, 0.18)", mixBlendMode: "multiply" }}
+          style={{ backgroundColor: markdownSepiaOverlayColor, mixBlendMode: "multiply" }}
           aria-hidden="true"
         />
       )}
-      {/* Exit pill — only in distraction-free focus mode */}
-      {isFocus && (
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); setReadingMode("off"); setChromeVisible(true); scheduleHide(); }}
-          aria-label="Exit reading mode"
-          style={{ top: "calc(env(safe-area-inset-top, 0px) + 12px)" }}
-          className="fixed right-3 z-40 flex h-9 items-center gap-1.5 rounded-full bg-foreground/70 px-3 text-xs font-medium text-background backdrop-blur active:scale-95"
-        >
-          <BookOpen className="h-3.5 w-3.5" />
-          Reading
-        </button>
-      )}
-
       {/* Scrollable content */}
       <div
         ref={scrollRef}
         data-autoscroll-screen-pages="true"
-        className="absolute inset-0 overflow-y-auto bg-transparent"
+        className="absolute inset-0 overflow-y-auto bg-background"
+        onScroll={() => {
+          // Reading by hand keeps visible controls up; auto-scroll's own scrolling must not.
+          if (chromeVisible && !autoScrollActive) showChrome();
+        }}
         style={{
-          paddingTop: "calc(env(safe-area-inset-top, 0px) + 56px)",
+          // Room for the floating bar and its title pill at the start of the page.
+          paddingTop: "calc(max(env(safe-area-inset-top, 0px), var(--nb-status-floor, 0px)) + 112px)",
           // Bottom border = 0 — drop the 96 px reserved gutter so the
           // attachment / notes go edge-to-edge. FABs still float above
           // via z-40 + safe-area-bottom utility.
@@ -438,62 +513,67 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
               <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading your notes…
             </div>
           ) : (
-            <ObsidianMarkdown onOpenLink={onOpenLink}>{resolvedMarkdown}</ObsidianMarkdown>
+            <div ref={markdownContentRef}>
+              <ObsidianMarkdown onOpenLink={onOpenLink}>{resolvedMarkdown}</ObsidianMarkdown>
+            </div>
           )}
         </div>
 
       </div>
 
+      {highlightSelection && (
+        <div
+          data-testid="markdown-highlight-popover"
+          role="toolbar"
+          aria-label="Highlight selected text"
+          className="fixed z-[75] flex items-center gap-1 rounded-full border border-border bg-card/95 p-1.5 text-foreground shadow-lg backdrop-blur"
+          style={{ left: highlightSelection.left, top: highlightSelection.top }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {MARKDOWN_HIGHLIGHT_COLORS.map((color) => (
+            <Button
+              key={color.key}
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 rounded-full p-1"
+              aria-label={`Highlight in ${color.label}`}
+              title={`Highlight in ${color.label}`}
+              data-testid={`markdown-highlight-${color.key}`}
+              onClick={() => { void handleApplyHighlight(color.key); }}
+            >
+              <span
+                aria-hidden="true"
+                className="size-6 rounded-full border border-foreground/15 shadow-inner"
+                style={{ backgroundColor: color.swatch }}
+              />
+            </Button>
+          ))}
+          {selectionHasHighlight && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 rounded-full"
+              aria-label="Remove highlight"
+              title="Remove highlight"
+              onClick={() => { void handleRemoveHighlight(); }}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
+      )}
+
       {/* AutoScroll FAB */}
       <AutoScrollFab
         targetRef={targetRef}
         bottomOffset={96}
-        onActiveChange={(a) => {
-          setAutoScrollActive(a);
-          if (a) setChromeVisible(false);
-          else if (!readingMode) { setChromeVisible(true); scheduleHide(); }
-        }}
+        visible={chromeVisible}
+        onActiveChange={handleAutoScrollChange}
+        onSettingsOpenChange={setScrollSettingsOpen}
       />
 
-      {/* Rotate FAB — custom phone-rotate icon (no PNG, counter-clockwise arrow). */}
-      <button
-        type="button"
-        onClick={async (e) => {
-          e.stopPropagation();
-          const next = !landscape;
-          setLandscape(next);
-          const ok = next ? await lockOrientation("landscape") : (await unlockOrientation(), true);
-          // A11y feedback so the user knows the tap registered even when
-          // the WebView fails silently (older Android, system orientation off).
-          if (next && !ok) {
-            toast("Rotate device manually — your phone may have auto-rotate disabled.", { duration: 2200 });
-          }
-          scheduleHide();
-          revealRotate();
-        }}
-        aria-label={landscape ? "Exit landscape" : "Rotate to landscape"}
-        aria-pressed={landscape}
-        title="Rotate to landscape"
-        style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 84px)" }}
-        className={`fixed left-4 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-card/90 p-2 text-foreground shadow-md ring-1 ring-black/10 backdrop-blur transition-all duration-300 active:scale-95 ${
-          rotateVisible ? "opacity-100" : "pointer-events-none opacity-0"
-        }`}
-      >
-        <RotatePhoneIcon className={`h-6 w-6 transition-transform ${landscape ? "rotate-90" : ""}`} />
-      </button>
-
-      {/* Download FAB */}
-      <div className={`transition-opacity duration-300 ${chromeVisible && !readingMode ? "opacity-100" : "pointer-events-none opacity-0"}`}>
-        <button
-          type="button"
-          onClick={handleSave}
-          aria-label="Save Smart Notes"
-          style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 20px)" }}
-          className="fixed right-5 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg ring-1 ring-black/10 transition-transform active:scale-95"
-        >
-          {saving ? <Loader2 className="h-5 w-5 animate-spin" /> : <Download className="h-5 w-5" />}
-        </button>
-      </div>
     </div>
   );
 }

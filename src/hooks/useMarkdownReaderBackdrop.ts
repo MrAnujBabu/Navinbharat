@@ -1,64 +1,106 @@
-import { useEffect } from "react";
-import { setStatusBarBackground } from "../lib/nativeChrome";
+import { useEffect, useLayoutEffect } from "react";
+import { acquireReaderImmersive, enterImmersive, isImmersiveOwned } from "../lib/androidImmersive";
+import {
+  applyStatusBarForTheme,
+  hideStatusBar,
+  setStatusBarBackground,
+  setStatusBarOverlay,
+  showStatusBar,
+} from "../lib/nativeChrome";
+import { markdownPaperHex } from "../lib/reader/markdownPaper";
+import { isReaderTextEditing, shouldReassertReaderChrome } from "../lib/reader/keyboardViewport";
 
-/** Android reports modern CSS color-mix backgrounds as `color(srgb ...)`. */
-export function cssColorToHex(color: string): string | null {
-  const srgb = color.match(/^color\(\s*srgb\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)/i);
-  const rgb = color.match(/^rgba?\(([^)]+)\)$/i);
-  let channels: string[] | null = null;
-  let normalizedSrgb = false;
+const PAPER_VAR = "--nb-markdown-paper";
 
-  if (srgb?.[1] && srgb[2] && srgb[3]) {
-    channels = [srgb[1], srgb[2], srgb[3]];
-    normalizedSrgb = true;
-  } else if (rgb?.[1]) {
-    channels = rgb[1].match(/[-+]?(?:\d*\.\d+|\d+\.?\d*)%?/g)?.slice(0, 3) ?? null;
-  }
-
-  if (!channels || channels.length !== 3) return null;
-  const hex: string[] = [];
-  for (const channel of channels) {
-    const parsed = Number.parseFloat(channel);
-    if (!Number.isFinite(parsed)) return null;
-    const value = channel.endsWith("%")
-      ? parsed * 2.55
-      : normalizedSrgb
-        ? parsed * 255
-        : parsed;
-    hex.push(Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, "0"));
-  }
-  return `#${hex.join("")}`;
-}
-
-let statusBarColorQueue: Promise<void> = Promise.resolve();
-
-function syncNativeStatusBarToMarkdownBackdrop(useReaderSurface = true): void {
-  const surface = useReaderSurface
-    ? document.querySelector<HTMLElement>(".nb-markdown-reader-surface")
-    : null;
-  const color = cssColorToHex(getComputedStyle(surface ?? document.body).backgroundColor);
-  if (!color) return;
-  // Keep the final native color in sync when a mode switch and close happen
-  // while Capacitor is still loading its status-bar plugin.
-  statusBarColorQueue = statusBarColorQueue
-    .catch(() => {})
-    .then(() => setStatusBarBackground(color))
-    .catch(() => {});
-}
-
-/** Keeps the native/WebView floor behind a Markdown reader in the same paper tone. */
-export function useMarkdownReaderBackdrop(sepia = false): void {
+/**
+ * Keeps the native/WebView floor behind a Markdown reader in the same paper tone.
+ *
+ * `ownSystemBars` is for the standalone Markdown reader only: it goes
+ * edge-to-edge and colours the status bar, then restores the app's bars on
+ * close. The viewer embedded in another reader leaves it off, because that
+ * reader already owns the system bars.
+ */
+export function useMarkdownReaderBackdrop(sepia = false, { ownSystemBars = false } = {}): void {
   useEffect(() => {
     const body = document.body;
     body.classList.add("nb-markdown-reader-open");
     return () => {
       body.classList.remove("nb-markdown-reader-open", "nb-markdown-reader-sepia");
-      syncNativeStatusBarToMarkdownBackdrop(false);
     };
   }, []);
 
   useEffect(() => {
     document.body.classList.toggle("nb-markdown-reader-sepia", sepia);
-    syncNativeStatusBarToMarkdownBackdrop();
   }, [sepia]);
+
+  useLayoutEffect(() => {
+    if (!ownSystemBars) return;
+    document.documentElement.classList.add("nb-markdown-reader-surface");
+    return () => document.documentElement.classList.remove("nb-markdown-reader-surface");
+  }, [ownSystemBars]);
+
+  useEffect(() => {
+    if (!ownSystemBars) return;
+    // Same rule as the PDF reader: the Android app's immersive bridge is the
+    // only owner of the system bars. Also calling the StatusBar plugin lets the
+    // two finish out of order after rotation and bring the strip back. The
+    // plugin is only the fallback where there is no bridge.
+    const hasBridge = "AndroidImmersive" in window;
+    const release = acquireReaderImmersive();
+    const hide = () => {
+      // Never while typing: system-bar calls make the keyboard insets flash.
+      if (isReaderTextEditing()) return;
+      if (hasBridge) enterImmersive();
+      else void hideStatusBar();
+    };
+    if (!hasBridge) {
+      void setStatusBarOverlay(true);
+      void hideStatusBar();
+    }
+
+    // Android brings the bar back on rotation / resume, and again at the end of
+    // the rotation animation, so assert twice.
+    let settle: number | null = null;
+    const reassert = () => {
+      if (settle) window.clearTimeout(settle);
+      hide();
+      settle = window.setTimeout(hide, 120);
+    };
+    let lastWidth = window.innerWidth;
+    const onResize = () => {
+      const width = window.innerWidth;
+      const changed = shouldReassertReaderChrome(lastWidth, width);
+      lastWidth = width;
+      if (changed) reassert();
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") reassert(); };
+    window.addEventListener("orientationchange", reassert);
+    window.addEventListener("resize", onResize);
+    window.addEventListener("focus", reassert);
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      if (settle) window.clearTimeout(settle);
+      window.removeEventListener("orientationchange", reassert);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("focus", reassert);
+      document.removeEventListener("visibilitychange", onVisible);
+      release();
+      // Another reader or player underneath still owns the bars.
+      if (isImmersiveOwned()) return;
+      if (!hasBridge) void showStatusBar();
+      void applyStatusBarForTheme(document.documentElement.classList.contains("dark") ? "dark" : "light");
+    };
+  }, [ownSystemBars]);
+
+  useEffect(() => {
+    if (!ownSystemBars) return;
+    const root = document.documentElement;
+    const token = getComputedStyle(root).getPropertyValue("--background").trim();
+    if (!token) return;
+    const paper = markdownPaperHex(token, sepia);
+    root.style.setProperty(PAPER_VAR, paper);
+    void setStatusBarBackground(paper);
+    return () => { root.style.removeProperty(PAPER_VAR); };
+  }, [sepia, ownSystemBars]);
 }

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import SmartNotesReader from "../notes/SmartNotesReader";
 import { fileDB as personalFileDB } from "../../lib/personalLibraryDB";
 import { downloadFileDB } from "../../lib/indexedDB";
+import { markdownDocumentKey } from "../../lib/reader/markdownTextHighlights";
 
 const personalLibraryId = (url: string) => url.match(/^nb-personal-library:([^?#]+)$/i)?.[1] ?? null;
 const webDownloadId = (url: string) => url.match(/^web-indexeddb:(\d+)$/i)?.[1] ?? null;
@@ -86,17 +87,40 @@ async function loadMarkdownText(url: string): Promise<string> {
   return text;
 }
 
+async function downloadMarkdownFile(url: string, filename: string): Promise<void> {
+  const personalId = personalLibraryId(url);
+  const downloadedId = webDownloadId(url);
+  let blob: Blob | null = null;
+
+  if (personalId) {
+    blob = (await personalFileDB.get(personalId))?.blob ?? null;
+  } else if (downloadedId) {
+    blob = (await downloadFileDB.get(Number(downloadedId)))?.blob ?? null;
+  }
+
+  if ((personalId || downloadedId) && !blob) {
+    throw new Error("This Markdown file is no longer available on this device.");
+  }
+
+  if (!blob) {
+    await downloadFile(url, filename);
+    return;
+  }
+
+  const blobUrl = URL.createObjectURL(blob);
+  try {
+    await downloadFile(blobUrl, filename);
+  } finally {
+    URL.revokeObjectURL(blobUrl);
+  }
+}
+
 interface Props {
   url: string;
   title: string;
   filename?: string;
   onBack: () => void;
   hideDownload?: boolean;
-  /** Text already in hand (a file opened from outside the app): shown as is, `url` is not fetched. */
-  text?: string;
-  /** Shows a "Save to My Library" control in the reader's top bar. */
-  onSaveToLibrary?: () => void | Promise<void>;
-  savedToLibrary?: boolean;
 }
 
 /**
@@ -105,18 +129,12 @@ interface Props {
  * remote https://, blob:, capacitor://, file:// via the same path PDFs use)
  * and renders it with react-markdown.
  */
-export default function MarkdownViewer({ url, title, filename, onBack, hideDownload, text: givenText, onSaveToLibrary, savedToLibrary }: Props) {
-  const [text, setText] = useState<string>(givenText ?? "");
+export default function MarkdownViewer({ url, title, filename, onBack, hideDownload }: Props) {
+  const [text, setText] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(givenText === undefined);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (givenText !== undefined) {
-      setText(givenText);
-      setError(null);
-      setLoading(false);
-      return;
-    }
     let alive = true;
     setLoading(true);
     setError(null);
@@ -131,12 +149,12 @@ export default function MarkdownViewer({ url, title, filename, onBack, hideDownl
       }
     })();
     return () => { alive = false; };
-  }, [url, givenText]);
+  }, [url]);
 
   const handleSave = async () => {
     const t = toast.loading("Saving…");
     try {
-      await downloadFile(url, filename || title || "note.md");
+      await downloadMarkdownFile(url, filename || title || "note.md");
       toast.success("Saved", { id: t });
     } catch (e) {
       toast.error((e as Error)?.message || "Save failed", { id: t });
@@ -173,10 +191,9 @@ export default function MarkdownViewer({ url, title, filename, onBack, hideDownl
     <SmartNotesReader
       title={title}
       markdown={text}
+      documentKey={markdownDocumentKey(url)}
       onBack={onBack}
       onDownload={hideDownload ? undefined : handleSave}
-      onSaveToLibrary={onSaveToLibrary}
-      savedToLibrary={savedToLibrary}
     />
   );
 }
