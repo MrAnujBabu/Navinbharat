@@ -1,9 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { leadWindow, buildSlotLayout, layoutHeight, layoutPageBoxes, publishPageLayout, readPageLayout, slotIndexAt, visibleWindow, windowItems } from "../pageLayout";
+import { leadWindow, buildSlotLayout, layoutHeight, layoutPageBoxes, measureScreenPageBoxes, publishPageLayout, readPageLayout, slotIndexAt, visibleWindow, windowItems } from "../pageLayout";
 
 const uniform = (count: number, h = 500) => buildSlotLayout(count, () => h);
 
 describe("virtual page layout", () => {
+  it("maps continuous Markdown content to viewport-sized pages, including the final scroll position", () => {
+    const root = document.createElement("div");
+    root.dataset.autoscrollScreenPages = "true";
+    Object.defineProperty(root, "clientHeight", { value: 50 });
+    Object.defineProperty(root, "scrollHeight", { value: 125, configurable: true });
+    expect(measureScreenPageBoxes(root)).toEqual([
+      { page: 1, top: 0, height: 50 },
+      { page: 2, top: 50, height: 25 },
+      { page: 3, top: 75, height: 50 },
+    ]);
+    Object.defineProperty(root, "scrollHeight", { value: 101, configurable: true });
+    expect(measureScreenPageBoxes(root)?.map(({ top }) => top)).toEqual([0, 50]);
+    delete root.dataset.autoscrollScreenPages;
+    expect(measureScreenPageBoxes(root)).toBeNull();
+  });
+
   it("places every page from its own height, so the total never depends on what is mounted", () => {
     const layout = buildSlotLayout(4, (i) => [500, 300, 500, 700][i] ?? 0);
     expect(layout.tops).toEqual([0, 500, 800, 1300, 2000]);

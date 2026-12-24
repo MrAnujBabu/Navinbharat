@@ -1,4 +1,4 @@
-import { PAGE_LAYOUT_EVENT, readPageGeometry, readPageLayout } from "@/lib/reader/pageLayout";
+import { PAGE_LAYOUT_EVENT, measureScreenPageBoxes, readPageGeometry, readPageLayout } from "@/lib/reader/pageLayout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePortalHost } from "../../hooks/usePortalHost";
@@ -175,6 +175,11 @@ export default function PageIndicatorPill({
     const computed = readPageLayout(el);
     if (computed) {
       pagesRef.current = computed.map((box) => ({ page: box.page, top: box.top, bottom: box.top + box.height }));
+      return;
+    }
+    const screenPages = measureScreenPageBoxes(el);
+    if (screenPages) {
+      pagesRef.current = screenPages.map((box) => ({ page: box.page, top: box.top, bottom: box.top + box.height }));
       return;
     }
     const rootTop = el.getBoundingClientRect().top - el.scrollTop;

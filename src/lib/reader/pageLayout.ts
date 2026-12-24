@@ -131,6 +131,23 @@ export interface PageGeometry {
   indexAt: (y: number) => number;
 }
 
+/** Treat a continuous Markdown document as viewport-sized reading pages. */
+export function measureScreenPageBoxes(root: HTMLElement): PageBox[] | null {
+  if (root.dataset.autoscrollScreenPages !== "true") return null;
+  const viewport = root.clientHeight;
+  const documentHeight = root.scrollHeight;
+  if (viewport <= 0 || documentHeight <= 0) return null;
+
+  const maxScroll = Math.max(0, documentHeight - viewport);
+  const tops = Array.from({ length: Math.floor(maxScroll / viewport) + 1 }, (_, index) => index * viewport);
+  const lastTop = tops[tops.length - 1] ?? 0;
+  if (maxScroll - lastTop >= viewport / 2) tops.push(maxScroll);
+  return tops.map((top, index) => {
+    const nextTop = tops[index + 1] ?? documentHeight;
+    return { page: index + 1, top, height: Math.max(0, nextTop - top) };
+  });
+}
+
 export function layoutGeometry(layout: SlotLayout, originTop: number): PageGeometry {
   return {
     count: layout.count,

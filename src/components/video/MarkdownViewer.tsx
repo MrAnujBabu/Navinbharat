@@ -4,6 +4,7 @@ import { Loader2, ExternalLink } from "lucide-react";
 import "github-markdown-css/github-markdown.css";
 import { fileDB as personalFileDB } from "../../lib/personalLibraryDB";
 import { downloadFileDB, getDownload } from "../../lib/indexedDB";
+import { useMarkdownReaderBackdrop } from "../../hooks/useMarkdownReaderBackdrop";
 
 interface Props {
   url: string;
@@ -136,6 +137,7 @@ async function loadMarkdownText(url: string): Promise<string> {
  *   file URLs without a raw fetch (which goes blank on Android release APKs).
  */
 const MarkdownViewer = forwardRef<MarkdownViewerHandle, Props>(({ url }, ref) => {
+  useMarkdownReaderBackdrop();
   const [content, setContent] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -173,7 +175,7 @@ const MarkdownViewer = forwardRef<MarkdownViewerHandle, Props>(({ url }, ref) =>
   const isVirtualUrl = /^(nb-personal-library:|web-indexeddb:|nb-download:)/i.test(url);
 
   return (
-    <div ref={scrollRef} className="w-full h-full overflow-auto bg-background">
+    <div ref={scrollRef} data-autoscroll-screen-pages="true" className="w-full h-full overflow-auto bg-background">
       <article
         className="markdown-body flexoki mx-auto max-w-3xl px-5 pt-14 pb-32"
         style={{

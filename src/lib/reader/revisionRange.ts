@@ -1,4 +1,4 @@
-import { readPageLayout } from "./pageLayout";
+import { measureScreenPageBoxes, readPageLayout } from "./pageLayout";
 import type { PageBox } from "./dwellEngine";
 export type RevisionRange = { from: number; to: number };
 export function parseRevisionRange(from: string, to: string, total: number): RevisionRange {
@@ -22,6 +22,8 @@ export function measureRevisionPages(root: HTMLElement): PageBox[] {
   // Virtualized reader: far pages are not in the DOM, their positions are computed.
   const computed = readPageLayout(root);
   if (computed) return computed;
+  const screenPages = measureScreenPageBoxes(root);
+  if (screenPages) return screenPages;
   const origin = root.getBoundingClientRect().top - root.scrollTop;
   const slots = root.querySelectorAll<HTMLElement>("[data-page]");
   const nodes = slots.length ? slots : root.querySelectorAll<HTMLElement>(".react-pdf__Page");
