@@ -31,6 +31,8 @@ public class MainActivity extends BridgeActivity
      */
     private volatile boolean immersiveOwned = false;
     private final SnapSolveHeader snapSolveHeader = new SnapSolveHeader();
+    /** Markdown files opened with the app; see IncomingMarkdownFiles. */
+    private final IncomingMarkdownFiles incomingMarkdown = new IncomingMarkdownFiles();
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -73,11 +75,30 @@ public class MainActivity extends BridgeActivity
         // recover from renderer death. Ported from JSR RecoveryWebViewClient.
         getBridge().getWebView().setWebViewClient(new RecoveryWebViewClient(getBridge(), this));
         getBridge().getWebView().addJavascriptInterface(new ImmersiveBridge(), "AndroidImmersive");
+
+        // "Open with" for .md / .markdown files. `src/lib/native/incomingMarkdown.ts`
+        // calls `window.AndroidIncomingFile.take()`. A restored activity
+        // (savedInstanceState != null) must not reopen the file it was
+        // launched with.
+        getBridge().getWebView().addJavascriptInterface(incomingMarkdown, "AndroidIncomingFile");
+        if (savedInstanceState == null) {
+            incomingMarkdown.handle(this, getBridge().getWebView(), getIntent());
+        }
+    }
+
+    /** launchMode is singleTask: a file opened while the app is running arrives here. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        try {
+            incomingMarkdown.handle(this, getBridge().getWebView(), intent);
+        } catch (Throwable ignored) { }
     }
 
     @Override
     public void onDestroy() {
         getApplication().unregisterActivityLifecycleCallbacks(snapSolveHeader);
+        incomingMarkdown.shutdown();
         super.onDestroy();
     }
 

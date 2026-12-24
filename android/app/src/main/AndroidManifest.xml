@@ -56,6 +56,105 @@
                 <data android:pathPrefix="/library" />
             </intent-filter>
 
+            <!-- "Open with → Naveen Bharat" for Markdown files only (.md / .markdown).
+                 Handled by IncomingMarkdownFiles.java, which re-checks the real file
+                 name and ignores everything else; PDFs are deliberately not claimed.
+                 1) Senders that label the file as Markdown. -->
+            <intent-filter android:label="@string/app_name">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="text/x-markdown" />
+            </intent-filter>
+
+            <!-- 2) Chrome, WhatsApp and most file managers send .md as text/plain or
+                 application/octet-stream, so match on the file name instead.
+                 pathSuffix needs Android 12+; the pathPattern rows cover older
+                 phones, where ".*" stops at the first dot, hence one row per number
+                 of dots in the path. -->
+            <intent-filter android:label="@string/app_name">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathSuffix=".md" />
+                <data android:pathSuffix=".MD" />
+                <data android:pathSuffix=".Md" />
+                <data android:pathSuffix=".markdown" />
+                <data android:pathSuffix=".MARKDOWN" />
+                <data android:pathSuffix=".Markdown" />
+                <data android:pathPattern=".*\\.md" />
+                <data android:pathPattern=".*\\..*\\.md" />
+                <data android:pathPattern=".*\\..*\\..*\\.md" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.md" />
+                <data android:pathPattern=".*\\.MD" />
+                <data android:pathPattern=".*\\..*\\.MD" />
+                <data android:pathPattern=".*\\..*\\..*\\.MD" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.MD" />
+                <data android:pathPattern=".*\\.Md" />
+                <data android:pathPattern=".*\\..*\\.Md" />
+                <data android:pathPattern=".*\\..*\\..*\\.Md" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.Md" />
+                <data android:pathPattern=".*\\.markdown" />
+                <data android:pathPattern=".*\\..*\\.markdown" />
+                <data android:pathPattern=".*\\..*\\..*\\.markdown" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.markdown" />
+                <data android:pathPattern=".*\\.MARKDOWN" />
+                <data android:pathPattern=".*\\..*\\.MARKDOWN" />
+                <data android:pathPattern=".*\\..*\\..*\\.MARKDOWN" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.MARKDOWN" />
+                <data android:pathPattern=".*\\.Markdown" />
+                <data android:pathPattern=".*\\..*\\.Markdown" />
+                <data android:pathPattern=".*\\..*\\..*\\.Markdown" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.Markdown" />
+            </intent-filter>
+
+            <!-- 3) file:// links sent with no type at all. -->
+            <intent-filter android:label="@string/app_name">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:pathSuffix=".md" />
+                <data android:pathSuffix=".MD" />
+                <data android:pathSuffix=".Md" />
+                <data android:pathSuffix=".markdown" />
+                <data android:pathSuffix=".MARKDOWN" />
+                <data android:pathSuffix=".Markdown" />
+                <data android:pathPattern=".*\\.md" />
+                <data android:pathPattern=".*\\..*\\.md" />
+                <data android:pathPattern=".*\\..*\\..*\\.md" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.md" />
+                <data android:pathPattern=".*\\.MD" />
+                <data android:pathPattern=".*\\..*\\.MD" />
+                <data android:pathPattern=".*\\..*\\..*\\.MD" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.MD" />
+                <data android:pathPattern=".*\\.Md" />
+                <data android:pathPattern=".*\\..*\\.Md" />
+                <data android:pathPattern=".*\\..*\\..*\\.Md" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.Md" />
+                <data android:pathPattern=".*\\.markdown" />
+                <data android:pathPattern=".*\\..*\\.markdown" />
+                <data android:pathPattern=".*\\..*\\..*\\.markdown" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.markdown" />
+                <data android:pathPattern=".*\\.MARKDOWN" />
+                <data android:pathPattern=".*\\..*\\.MARKDOWN" />
+                <data android:pathPattern=".*\\..*\\..*\\.MARKDOWN" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.MARKDOWN" />
+                <data android:pathPattern=".*\\.Markdown" />
+                <data android:pathPattern=".*\\..*\\.Markdown" />
+                <data android:pathPattern=".*\\..*\\..*\\.Markdown" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.Markdown" />
+            </intent-filter>
+
         </activity>
 
         <provider

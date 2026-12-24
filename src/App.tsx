@@ -26,6 +26,7 @@ import { usePushNav } from "./hooks/usePushNav";
 import useHashScroll from "./hooks/useHashScroll";
 import ScrollToTop from "./components/ScrollToTop";
 import ForceUpdateGate from "./components/ForceUpdateGate";
+import IncomingMarkdownHost from "./components/library/IncomingMarkdownHost";
 import SplashHider from "./components/SplashHider";
 import OfflineBanner from "./components/common/OfflineBanner";
 import { DeviceLibraryRoute } from "./components/routing/guards";
@@ -497,6 +498,7 @@ const App = () => (
                   </Suspense>
                   </ForceUpdateGate>
                   <BackButtonHandler />
+                  <IncomingMarkdownHost />
                   <SafeAreaDebugOverlay />
                   <DeferredChatWidget />
                   <GlobalBottomNav />

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, BookOpen, Copy, Download, Loader2, Pencil, Save, X } from "lucide-react";
+import { ArrowLeft, BookMarked, BookmarkCheck, BookOpen, Copy, Download, Loader2, Pencil, Save, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { toast } from "sonner";
@@ -121,6 +121,9 @@ interface Props {
   onBack: () => void;
   /** Optional save handler — wire to addDownload, downloadFile, etc. */
   onDownload?: () => void | Promise<void>;
+  /** When set, the top bar offers "Save to My Library" (files opened from outside the app). */
+  onSaveToLibrary?: () => void | Promise<void>;
+  savedToLibrary?: boolean;
   /** Wikilink click handler for `[[Name]]` references. */
   onOpenLink?: (name: string) => void;
   /** When provided, reader will load/save the user's personal Smart Note
@@ -139,7 +142,7 @@ interface Props {
  * When `lessonId`/`courseId`/`noteId` is supplied, the reader becomes
  * editable and includes an inline title rename control.
  */
-export default function SmartNotesReader({ markdown, title, onBack, onDownload, onOpenLink, lessonId, courseId, noteId, defaultReadingMode }: Props) {
+export default function SmartNotesReader({ markdown, title, onBack, onDownload, onSaveToLibrary, savedToLibrary, onOpenLink, lessonId, courseId, noteId, defaultReadingMode }: Props) {
   const isEditable = !!(lessonId || courseId || noteId);
   const { note, loading: noteLoading, saving: noteSaving, save: saveNote, scheduleAutoSave } = useSmartNote({
     lessonId, courseId, noteId, defaultTitle: title,
@@ -290,9 +293,14 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
     <div className="fixed inset-0 z-[60] flex flex-col bg-background" style={{ isolation: "isolate" }} onClick={handleTap}>
       {/* Top chrome */}
       <header
-        className={`safe-area-top absolute left-0 right-0 top-0 z-30 flex min-h-[48px] items-center gap-2 border-b bg-background px-3 shadow-sm transition-transform duration-300 ${
-          chromeVisible ? "translate-y-0" : "-translate-y-full"
+        // Hidden means gone: a bar that is only slid up leaves its bottom
+        // edge and shadow at the top of the page (a pale strip above the
+        // paper, untinted in sepia mode), so it also fades out and stops
+        // painting once the slide ends.
+        className={`safe-area-top absolute left-0 right-0 top-0 z-30 flex min-h-[48px] items-center gap-2 border-b bg-background px-3 shadow-sm transition-[transform,opacity,visibility] duration-300 ${
+          chromeVisible ? "visible translate-y-0 opacity-100" : "pointer-events-none invisible -translate-y-full opacity-0"
         }`}
+        data-chrome-hidden={chromeVisible ? undefined : "true"}
         onClick={(e) => e.stopPropagation()}
       >
         <Button variant="ghost" size="icon" onClick={onBack} aria-label="Back">
@@ -315,6 +323,18 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
         >
           <Copy className="h-5 w-5" />
         </Button>
+        {onSaveToLibrary && (
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={(e) => { e.stopPropagation(); if (!savedToLibrary) void onSaveToLibrary(); }}
+            aria-label={savedToLibrary ? "Saved to My Library" : "Save to My Library"}
+            title={savedToLibrary ? "Saved to My Library" : "Save to My Library"}
+            aria-disabled={savedToLibrary || undefined}
+          >
+            {savedToLibrary ? <BookmarkCheck className="h-5 w-5 text-primary" /> : <BookMarked className="h-5 w-5" />}
+          </Button>
+        )}
         {isEditable && !editing && (
           <Button
             variant="ghost"
