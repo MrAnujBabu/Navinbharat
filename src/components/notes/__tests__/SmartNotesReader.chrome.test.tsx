@@ -87,6 +87,21 @@ describe("Markdown reader floating controls", () => {
     expect(hidden(bar())).toBe(false);
   });
 
+  it("keeps the incoming-file Save to My Library action available", () => {
+    const onSaveToLibrary = vi.fn();
+    render(
+      <SmartNotesReader
+        title="Incoming Markdown"
+        markdown="Page text"
+        onBack={() => {}}
+        onSaveToLibrary={onSaveToLibrary}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Save to My Library" }));
+    expect(onSaveToLibrary).toHaveBeenCalledOnce();
+  });
+
   it("enters and leaves browser fullscreen without remounting the page", async () => {
     let element: Element | null = null;
     Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => element });

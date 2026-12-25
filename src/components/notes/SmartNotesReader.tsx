@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Loader2, NotebookPen, Save, Trash2, X } from "lucide-react";
+import { BookMarked, BookmarkCheck, Loader2, NotebookPen, Save, Trash2, X } from "lucide-react";
 import { ReaderBackIcon, ReaderDownloadIcon, ReaderFullscreenIcon, ReaderTextsIcon } from "../library/reader/ToolbarIcons";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
@@ -121,6 +121,10 @@ interface Props {
   onBack: () => void;
   /** Optional save handler — wire to addDownload, downloadFile, etc. */
   onDownload?: () => void | Promise<void>;
+  /** Save a one-shot incoming Markdown file into My Library. */
+  onSaveToLibrary?: () => void | Promise<void>;
+  /** Whether the incoming file has already been saved. */
+  savedToLibrary?: boolean;
   /** Wikilink click handler for `[[Name]]` references. */
   onOpenLink?: (name: string) => void;
   /** When provided, reader will load/save the user's personal Smart Note
@@ -141,7 +145,7 @@ interface Props {
  * When `lessonId`/`courseId`/`noteId` is supplied, the reader becomes
  * editable and includes an inline title rename control.
  */
-export default function SmartNotesReader({ markdown, title, onBack, onDownload, onOpenLink, lessonId, courseId, noteId, defaultReadingMode, documentKey }: Props) {
+export default function SmartNotesReader({ markdown, title, onBack, onDownload, onSaveToLibrary, savedToLibrary, onOpenLink, lessonId, courseId, noteId, defaultReadingMode, documentKey }: Props) {
   const isEditable = !!(lessonId || courseId || noteId);
   const [notesOpen, setNotesOpen] = useState(false);
   const notesTitleId = useId();
@@ -415,6 +419,19 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
           >
             <NotebookPen className="h-5 w-5" />
           </Button>
+          {onSaveToLibrary && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className={BAR_BUTTON}
+              onClick={(e) => { e.stopPropagation(); showChrome(); if (!savedToLibrary) void onSaveToLibrary(); }}
+              aria-label={savedToLibrary ? "Saved to My Library" : "Save to My Library"}
+              title={savedToLibrary ? "Saved to My Library" : "Save to My Library"}
+              aria-disabled={savedToLibrary || undefined}
+            >
+              {savedToLibrary ? <BookmarkCheck className="h-5 w-5 text-primary" /> : <BookMarked className="h-5 w-5" />}
+            </Button>
+          )}
           <ReadingToggleButton
             mode={readingMode}
             onTap={() => {
