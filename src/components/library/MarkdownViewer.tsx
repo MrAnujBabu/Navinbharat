@@ -117,10 +117,14 @@ async function downloadMarkdownFile(url: string, filename: string): Promise<void
 
 interface Props {
   url: string;
+  /** Text already read by the incoming-file host; avoids fetching it a second time. */
+  text?: string;
   title: string;
   filename?: string;
   onBack: () => void;
   hideDownload?: boolean;
+  onSaveToLibrary?: () => void | Promise<void>;
+  savedToLibrary?: boolean;
 }
 
 /**
@@ -129,7 +133,7 @@ interface Props {
  * remote https://, blob:, capacitor://, file:// via the same path PDFs use)
  * and renders it with react-markdown.
  */
-export default function MarkdownViewer({ url, title, filename, onBack, hideDownload }: Props) {
+export default function MarkdownViewer({ url, text: incomingText, title, filename, onBack, hideDownload, onSaveToLibrary, savedToLibrary }: Props) {
   const [text, setText] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -138,6 +142,11 @@ export default function MarkdownViewer({ url, title, filename, onBack, hideDownl
     let alive = true;
     setLoading(true);
     setError(null);
+    if (incomingText !== undefined) {
+      setText(incomingText);
+      setLoading(false);
+      return () => { alive = false; };
+    }
     (async () => {
       try {
         const t = await loadMarkdownText(url);
@@ -149,7 +158,7 @@ export default function MarkdownViewer({ url, title, filename, onBack, hideDownl
       }
     })();
     return () => { alive = false; };
-  }, [url]);
+  }, [incomingText, url]);
 
   const handleSave = async () => {
     const t = toast.loading("Saving…");
@@ -194,6 +203,8 @@ export default function MarkdownViewer({ url, title, filename, onBack, hideDownl
       documentKey={markdownDocumentKey(url)}
       onBack={onBack}
       onDownload={hideDownload ? undefined : handleSave}
+      onSaveToLibrary={onSaveToLibrary}
+      savedToLibrary={savedToLibrary}
     />
   );
 }
