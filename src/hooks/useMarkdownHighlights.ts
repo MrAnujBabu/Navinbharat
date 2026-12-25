@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import {
   MARKDOWN_HIGHLIGHT_COLORS,
+  addMarkdownHighlight,
+  eraseMarkdownHighlightRange,
+  markdownHighlightAtPoint,
   markdownRangeFromOffsets,
+  snapMarkdownOffsetsToWords,
+  type HighlightAnchorRect,
   readMarkdownHighlights,
   reanchorMarkdownHighlights,
   selectionToMarkdownOffsets,
@@ -16,8 +21,20 @@ export interface MarkdownTextSelection {
   text: string;
   prefix: string;
   suffix: string;
-  left: number;
-  top: number;
+  /** "selection": text the reader just selected. "highlight": a saved highlight they tapped. */
+  source: "selection" | "highlight";
+  highlightId?: string;
+  /** Screen box the colour bar is placed against. */
+  anchor: HighlightAnchorRect;
+}
+
+/** A selection must rest this long before the colour bar appears, so it never chases a moving finger. */
+export const MARKDOWN_SELECTION_SETTLE_MS = 160;
+const POPOVER_SELECTOR = "[data-markdown-highlight-popover]";
+
+function anchorFromRange(range: Range | null): HighlightAnchorRect {
+  const rect = range && typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : null;
+  return rect ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom } : { left: 0, top: 0, right: 0, bottom: 0 };
 }
 
 interface HighlightRegistryLike {
@@ -107,33 +124,123 @@ export function useMarkdownHighlights(
       updateSelection(null);
       return;
     }
-    const handleSelectionChange = () => {
+    let settleTimer: number | undefined;
+    let pointerDown = false;
+    let popoverPressUntil = 0;
+    let frame = 0;
+
+    const readSelection = () => {
       const root = rootRef.current;
       const nativeSelection = window.getSelection();
-      if (!root || !nativeSelection || nativeSelection.isCollapsed || nativeSelection.rangeCount === 0) {
-        updateSelection(null);
-        return;
-      }
-
+      if (!root || !nativeSelection || nativeSelection.isCollapsed || nativeSelection.rangeCount === 0) return;
       const range = nativeSelection.getRangeAt(0);
       const offsets = selectionToMarkdownOffsets(root, range);
       if (!offsets) {
         updateSelection(null);
         return;
       }
-
-      const rect = typeof range.getBoundingClientRect === "function"
-        ? range.getBoundingClientRect()
-        : ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 } as DOMRect);
-      const popoverWidth = 248;
-      const center = rect.left + rect.width / 2;
-      const left = Math.max(8, Math.min(center - popoverWidth / 2, window.innerWidth - popoverWidth - 8));
-      const top = rect.top >= 64 ? rect.top - 56 : Math.min(window.innerHeight - 60, rect.bottom + 8);
-      updateSelection({ ...offsets, left, top: Math.max(8, top) });
+      updateSelection({ ...offsets, source: "selection", anchor: anchorFromRange(range) });
     };
 
+    const settle = () => {
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => { if (!pointerDown) readSelection(); }, MARKDOWN_SELECTION_SETTLE_MS);
+    };
+
+    const handleSelectionChange = () => {
+      const nativeSelection = window.getSelection();
+      if (!nativeSelection || nativeSelection.isCollapsed || nativeSelection.rangeCount === 0) {
+        window.clearTimeout(settleTimer);
+        // Pressing a colour can collapse the selection on touch screens; keep the bar for that press.
+        if (Date.now() < popoverPressUntil) return;
+        if (selectionRef.current?.source === "selection") updateSelection(null);
+        return;
+      }
+      const shown = selectionRef.current;
+      if (shown?.source === "selection") {
+        // A repeat notice for the selection already on screen must not make the bar blink.
+        const root = rootRef.current;
+        const offsets = root ? selectionToMarkdownOffsets(root, nativeSelection.getRangeAt(0)) : null;
+        if (offsets && offsets.start === shown.start && offsets.end === shown.end) return;
+      }
+      // Hide while the handles are moving; the bar returns once the selection rests.
+      if (shown) updateSelection(null);
+      settle();
+    };
+
+    const handlePointerDown = (event: Event) => {
+      const target = event.target as Element | null;
+      if (target?.closest?.(POPOVER_SELECTOR)) {
+        popoverPressUntil = Date.now() + 500;
+        return;
+      }
+      pointerDown = true;
+      if (selectionRef.current?.source === "highlight") updateSelection(null);
+    };
+    const handlePointerEnd = () => {
+      pointerDown = false;
+      const nativeSelection = window.getSelection();
+      if (nativeSelection && !nativeSelection.isCollapsed && !selectionRef.current) settle();
+    };
+
+    // A tap on a saved highlight reopens the colour bar for it (change colour or delete).
+    const handleClick = (event: MouseEvent) => {
+      const root = rootRef.current;
+      const nativeSelection = window.getSelection();
+      if (!root || (nativeSelection && !nativeSelection.isCollapsed)) return;
+      if ((event.target as Element | null)?.closest?.("a, button, summary, input, textarea")) return;
+      const hit = markdownHighlightAtPoint(root, highlightsRef.current, event.clientX, event.clientY);
+      if (!hit) return;
+      event.stopPropagation();
+      const { highlight, rect } = hit;
+      updateSelection({
+        start: highlight.start,
+        end: highlight.end,
+        text: highlight.text,
+        prefix: highlight.prefix,
+        suffix: highlight.suffix,
+        source: "highlight",
+        highlightId: highlight.id,
+        anchor: rect
+          ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+          : { left: event.clientX, top: event.clientY, right: event.clientX, bottom: event.clientY },
+      });
+    };
+
+    const handleScroll = () => {
+      const current = selectionRef.current;
+      if (!current || frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        const latest = selectionRef.current;
+        if (!latest) return;
+        if (latest.source === "highlight") {
+          updateSelection(null);
+          return;
+        }
+        const nativeSelection = window.getSelection();
+        if (!nativeSelection || nativeSelection.rangeCount === 0) return;
+        updateSelection({ ...latest, anchor: anchorFromRange(nativeSelection.getRangeAt(0)) });
+      });
+    };
+
+    const root = rootRef.current;
     document.addEventListener("selectionchange", handleSelectionChange);
-    return () => document.removeEventListener("selectionchange", handleSelectionChange);
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    document.addEventListener("pointerup", handlePointerEnd, true);
+    document.addEventListener("pointercancel", handlePointerEnd, true);
+    document.addEventListener("scroll", handleScroll, true);
+    root?.addEventListener("click", handleClick, true);
+    return () => {
+      window.clearTimeout(settleTimer);
+      if (frame) window.cancelAnimationFrame(frame);
+      document.removeEventListener("selectionchange", handleSelectionChange);
+      document.removeEventListener("pointerdown", handlePointerDown, true);
+      document.removeEventListener("pointerup", handlePointerEnd, true);
+      document.removeEventListener("pointercancel", handlePointerEnd, true);
+      document.removeEventListener("scroll", handleScroll, true);
+      root?.removeEventListener("click", handleClick, true);
+    };
   }, [enabled, rootRef, updateSelection]);
 
   useEffect(() => {
@@ -193,45 +300,56 @@ export function useMarkdownHighlights(
     window.getSelection()?.removeAllRanges();
   }, [updateSelection]);
 
+  /** The range a colour applies to: a tapped highlight as saved, a fresh selection grown to whole words. */
+  const targetRange = useCallback((current: MarkdownTextSelection, fullText: string) => (
+    current.source === "highlight"
+      ? { start: current.start, end: current.end }
+      : snapMarkdownOffsetsToWords(fullText, current.start, current.end)
+  ), []);
+
   const applySelectionHighlight = useCallback(async (color: MarkdownHighlightColor) => {
     const currentSelection = selectionRef.current;
     if (!currentSelection || !highlightEnvironment()) return false;
-    const next = highlightsRef.current.filter((item) =>
-      item.end <= currentSelection.start || item.start >= currentSelection.end,
-    );
-    next.push({
-      id: makeHighlightId(),
-      start: currentSelection.start,
-      end: currentSelection.end,
-      text: currentSelection.text,
-      prefix: currentSelection.prefix,
-      suffix: currentSelection.suffix,
-      color,
-    });
-    const saved = await save(next);
+    const fullText = rootRef.current?.textContent ?? "";
+    const range = targetRange(currentSelection, fullText);
+    if (!range) return false;
+    const base = currentSelection.source === "highlight"
+      ? highlightsRef.current.filter((item) => item.id !== currentSelection.highlightId)
+      : highlightsRef.current;
+    // Paint and dismiss at once; the device write finishes behind it and must not clear a newer selection.
+    const pending = save(addMarkdownHighlight(fullText, base, { ...range, color }, makeHighlightId));
     clearNativeSelection();
-    return saved;
-  }, [clearNativeSelection, save]);
+    return pending;
+  }, [clearNativeSelection, rootRef, save, targetRange]);
 
   const removeSelectionHighlight = useCallback(async () => {
     const currentSelection = selectionRef.current;
     if (!currentSelection) return false;
-    const next = highlightsRef.current.filter((item) =>
-      item.end <= currentSelection.start || item.start >= currentSelection.end,
-    );
-    const saved = await save(next);
+    const fullText = rootRef.current?.textContent ?? "";
+    const range = targetRange(currentSelection, fullText);
+    if (!range) return false;
+    const next = currentSelection.source === "highlight"
+      ? highlightsRef.current.filter((item) => item.id !== currentSelection.highlightId)
+      : eraseMarkdownHighlightRange(fullText, highlightsRef.current, range.start, range.end, makeHighlightId);
+    const pending = save(next);
     clearNativeSelection();
-    return saved;
-  }, [clearNativeSelection, save]);
+    return pending;
+  }, [clearNativeSelection, rootRef, save, targetRange]);
 
   const selectionHasHighlight = !!selection && highlights.some((item) =>
     item.start < selection.end && item.end > selection.start,
   );
 
+  /** Colour to mark as current in the bar: the tapped highlight's, or the one the selection sits inside. */
+  const selectionColor = selection
+    ? highlights.find((item) => item.start <= selection.start && item.end >= selection.end)?.color ?? null
+    : null;
+
   return {
     highlights,
     selection,
     selectionHasHighlight,
+    selectionColor,
     applySelectionHighlight,
     removeSelectionHighlight,
     clearNativeSelection,

@@ -51,7 +51,9 @@ describe("Markdown Kindle-style text highlights", () => {
     render(<SmartNotesReader title="Notes" markdown="Read this selected passage." onBack={() => {}} />);
     selectText("Read this selected passage.");
 
-    expect(screen.getByTestId("markdown-highlight-popover")).toBeTruthy();
+    // The colour bar waits for the selection to rest, so it never chases a moving finger.
+    expect(screen.queryByTestId("markdown-highlight-popover")).toBeNull();
+    expect(await screen.findByTestId("markdown-highlight-popover")).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Highlight in Yellow" })); });
 
     await waitFor(() => expect(screen.queryByTestId("markdown-highlight-popover")).toBeNull());
@@ -63,15 +65,49 @@ describe("Markdown Kindle-style text highlights", () => {
     const props = { title: "Notes", markdown: "Read this selected passage.", onBack: () => {}, documentKey: key };
     const first = render(<SmartNotesReader {...props} />);
     selectText("Read this selected passage.");
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Highlight in Blue" })); });
+    const blueButton = await screen.findByRole("button", { name: "Highlight in Blue" });
+    await act(async () => { fireEvent.click(blueButton); });
     await waitFor(() => expect(screen.queryByTestId("markdown-highlight-popover")).toBeNull());
     first.unmount();
 
     render(<SmartNotesReader {...props} />);
     await waitFor(() => expect(registeredText()).toContain("Read this selected passage."));
     selectText("Read this selected passage.");
-    expect(screen.getByRole("button", { name: "Remove highlight" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Remove highlight" })).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove highlight" })); });
     await waitFor(() => expect(registeredText()).toHaveLength(0));
+  });
+
+  it("reopens the colour bar when a saved highlight is tapped, to change its colour or delete it", async () => {
+    const key = markdownDocumentKey("highlight-test:tap-note");
+    render(<SmartNotesReader title="Notes" markdown="Read this selected passage." onBack={() => {}} documentKey={key} />);
+    selectText("Read this selected passage.");
+    const yellowButton = await screen.findByRole("button", { name: "Highlight in Yellow" });
+    await act(async () => { fireEvent.click(yellowButton); });
+    await waitFor(() => expect(screen.queryByTestId("markdown-highlight-popover")).toBeNull());
+
+    const textNode = screen.getByText("Read this selected passage.").firstChild!;
+    const doc = document as unknown as { caretRangeFromPoint?: unknown };
+    doc.caretRangeFromPoint = () => {
+      const caret = document.createRange();
+      caret.setStart(textNode, 6);
+      return caret;
+    };
+    try {
+      await act(async () => { fireEvent.click(screen.getByText("Read this selected passage.")); });
+      expect(screen.getByRole("toolbar", { name: "Change or remove highlight" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Highlight in Yellow" }).getAttribute("aria-pressed")).toBe("true");
+
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Highlight in Pink" })); });
+      await waitFor(() => expect(screen.queryByTestId("markdown-highlight-popover")).toBeNull());
+      expect([...registry.keys()].filter((name) => name.endsWith("pink"))).toHaveLength(1);
+      expect([...registry.keys()].filter((name) => name.endsWith("yellow"))).toHaveLength(0);
+
+      await act(async () => { fireEvent.click(screen.getByText("Read this selected passage.")); });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove highlight" })); });
+      await waitFor(() => expect(registeredText()).toHaveLength(0));
+    } finally {
+      delete doc.caretRangeFromPoint;
+    }
   });
 });

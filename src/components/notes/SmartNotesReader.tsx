@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Loader2, NotebookPen, Save, X } from "lucide-react";
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Loader2, NotebookPen, Save, Trash2, X } from "lucide-react";
 import { ReaderBackIcon, ReaderDownloadIcon, ReaderFullscreenIcon, ReaderTextsIcon } from "../library/reader/ToolbarIcons";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
+import { Sheet, SheetContent, SheetTitle } from "../ui/sheet";
 import { toast } from "sonner";
 import ObsidianMarkdown from "./ObsidianMarkdown";
 import AutoScrollFab from "../viewer/AutoScrollFab";
@@ -12,10 +13,14 @@ import { useSmartNote } from "../../hooks/useSmartNote";
 import { useReaderChrome } from "../../hooks/useReaderChrome";
 import { useMarkdownHighlights } from "../../hooks/useMarkdownHighlights";
 import { READER_CHROME_HIDE_MS } from "../../lib/reader/chromeVisibility";
-import { MARKDOWN_HIGHLIGHT_COLORS, type MarkdownHighlightColor } from "../../lib/reader/markdownTextHighlights";
+import { MARKDOWN_HIGHLIGHT_COLORS, markdownDocumentKey, placeHighlightPopover, type MarkdownHighlightColor } from "../../lib/reader/markdownTextHighlights";
+import { selectionHaptic } from "../../lib/native/haptics";
 import { useMarkdownReaderBackdrop } from "../../hooks/useMarkdownReaderBackdrop";
 import { useReaderFullscreen } from "../../hooks/useReaderFullscreen";
 import { markdownSepiaOverlayColor } from "../../lib/reader/markdownPaper";
+import { lazyWithRetry } from "../../lib/lazyWithRetry";
+
+const NotesPanel = lazyWithRetry(() => import("../library/reader/NotesPanel")) as typeof import("../library/reader/NotesPanel").default;
 
 // Same toolbar look as the PDF reader: a dark floating bar with evenly spread icons.
 const BAR_BUTTON = "h-10 w-10 shrink-0 max-[359px]:h-9 max-[359px]:w-9";
@@ -109,22 +114,6 @@ function EditableTitle({ value, canEdit, onSave, onEditingChange }: { value: str
   );
 }
 
-async function copyText(text: string) {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-    } else {
-      const ta = document.createElement("textarea");
-      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
-      document.body.appendChild(ta); ta.select();
-      document.execCommand("copy"); ta.remove();
-    }
-    toast.success("Copied to clipboard");
-  } catch {
-    toast.error("Copy failed");
-  }
-}
-
 interface Props {
   /** Initial / fallback markdown content (e.g. lesson.transcript_md). */
   markdown: string;
@@ -154,6 +143,20 @@ interface Props {
  */
 export default function SmartNotesReader({ markdown, title, onBack, onDownload, onOpenLink, lessonId, courseId, noteId, defaultReadingMode, documentKey }: Props) {
   const isEditable = !!(lessonId || courseId || noteId);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const notesTitleId = useId();
+  const noteItemId = useMemo(() => {
+    const source = documentKey
+      ? `document:${documentKey}`
+      : noteId
+        ? `smart-note:${noteId}`
+        : lessonId
+          ? `lesson:${lessonId}`
+          : courseId !== null && courseId !== undefined
+            ? `course:${courseId}:${title}`
+            : `title:${title}`;
+    return `markdown-reader:${markdownDocumentKey(source)}`;
+  }, [courseId, documentKey, lessonId, noteId, title]);
   const { note, loading: noteLoading, saving: noteSaving, save: saveNote, scheduleAutoSave } = useSmartNote({
     lessonId, courseId, noteId, defaultTitle: title,
   });
@@ -172,6 +175,7 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
   const {
     selection: highlightSelection,
     selectionHasHighlight,
+    selectionColor,
     applySelectionHighlight,
     removeSelectionHighlight,
   } = useMarkdownHighlights(markdownContentRef, documentKey, !editing && !(noteLoading && isEditable));
@@ -195,6 +199,10 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
 
   // One idle timer drives the top bar and every floating control.
   const { visible: chromeVisible, show: showChrome, toggle: toggleChrome, setPinned } = useReaderChrome(READER_CHROME_HIDE_MS);
+  const [openingTitleVisible, setOpeningTitleVisible] = useState(true);
+  useEffect(() => {
+    if (!chromeVisible) setOpeningTitleVisible(false);
+  }, [chromeVisible]);
   const pinned = editing || renaming || scrollSettingsOpen || (!!highlightSelection && readingMode !== "focus");
   useEffect(() => { setPinned(pinned); }, [pinned, setPinned]);
   /** Whether the controls were up when the current touch began (the touch itself reveals them). */
@@ -306,6 +314,7 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
   };
 
   const handleApplyHighlight = async (color: MarkdownHighlightColor) => {
+    void selectionHaptic();
     const saved = await applySelectionHighlight(color);
     if (!saved) toast.error("Highlight save nahi hua — device storage check karein.");
   };
@@ -399,12 +408,12 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
           <Button
             variant="ghost"
             size="icon"
-            onClick={(e) => { e.stopPropagation(); void copyText(resolvedMarkdown); }}
-            aria-label="Copy markdown"
+            onClick={(e) => { e.stopPropagation(); showChrome(); setNotesOpen(true); }}
+            aria-label="Toggle notes"
             className={BAR_BUTTON}
-            title="Copy markdown"
+            title="Notes"
           >
-            <Copy className="h-5 w-5" />
+            <NotebookPen className="h-5 w-5" />
           </Button>
           <ReadingToggleButton
             mode={readingMode}
@@ -445,6 +454,17 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
             className={BAR_BUTTON}
             onClick={(e) => {
               e.stopPropagation();
+              // An embedded preview may forbid fullscreen. Keep this advice Markdown-only;
+              // PDF readers continue using the shared helper unchanged.
+              if (!isNativeFullscreen && window.self !== window.top && document.fullscreenEnabled === false) {
+                toast.info("Is preview mein fullscreen ki permission nahi hai. App ko naye tab mein kholkar try karein.", {
+                  action: {
+                    label: "Naye tab mein kholo",
+                    onClick: () => { window.open(window.location.href, "_blank", "noopener,noreferrer"); },
+                  },
+                });
+                return;
+              }
               void toggleFullscreen();
               // Entering clears the page right away; a tap brings the controls back.
               if (!isFullscreen) toggleChrome();
@@ -457,20 +477,22 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
           </Button>
         </header>
         {/* The note's title (tap to rename) sits under the bar, which has no room for it. */}
-        <div
-          className={`flex max-w-[85%] rounded-full border border-border bg-card/95 px-2 py-1 shadow-md backdrop-blur ${chromeClass}`}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <EditableTitle
-            value={note?.title || title}
-            canEdit={isEditable && !!note}
-            onEditingChange={setRenaming}
-            onSave={async (next) => {
-              try { await saveNote(note?.content_md ?? "", next); toast.success("Renamed"); }
-              catch (err) { toast.error((err as Error)?.message || "Rename failed"); }
-            }}
-          />
-        </div>
+        {openingTitleVisible && (
+          <div
+            className={`flex max-w-[85%] rounded-full border border-border bg-card/95 px-2 py-1 shadow-md backdrop-blur ${chromeClass}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <EditableTitle
+              value={note?.title || title}
+              canEdit={isEditable && !!note}
+              onEditingChange={setRenaming}
+              onSave={async (next) => {
+                try { await saveNote(note?.content_md ?? "", next); toast.success("Renamed"); }
+                catch (err) { toast.error((err as Error)?.message || "Rename failed"); }
+              }}
+            />
+          </div>
+        )}
       </div>
 
       {/* Sepia overlay during reading mode (theme + focus) */}
@@ -521,13 +543,29 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
 
       </div>
 
-      {highlightSelection && (
+      {highlightSelection && (() => {
+        // Kindle-style colour bar: 40px targets, placed clear of the text, the reader bar and,
+        // on touch screens, the system's own selection menu and handles.
+        const touch = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+        const fresh = highlightSelection.source === "selection";
+        const barWidth = 12 + MARKDOWN_HIGHLIGHT_COLORS.length * 44 - 4 + (selectionHasHighlight ? 44 : 0);
+        const position = placeHighlightPopover({
+          anchor: highlightSelection.anchor,
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          size: { width: barWidth, height: 52 },
+          topInset: readingMode === "focus" ? 8 : 108,
+          preferBelow: touch && fresh,
+          gapBelow: touch && fresh ? 30 : 10,
+        });
+        return (
         <div
+          key={`${highlightSelection.source}-${highlightSelection.start}-${highlightSelection.end}`}
           data-testid="markdown-highlight-popover"
+          data-markdown-highlight-popover=""
           role="toolbar"
-          aria-label="Highlight selected text"
-          className="fixed z-[75] flex items-center gap-1 rounded-full border border-border bg-card/95 p-1.5 text-foreground shadow-lg backdrop-blur"
-          style={{ left: highlightSelection.left, top: highlightSelection.top }}
+          aria-label={fresh ? "Highlight selected text" : "Change or remove highlight"}
+          className="fixed z-[75] flex select-none items-center gap-1 rounded-full border border-border bg-card/95 p-1.5 text-foreground shadow-lg backdrop-blur animate-in fade-in zoom-in-95 duration-150"
+          style={{ left: position.left, top: position.top }}
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.preventDefault()}
           onClick={(e) => e.stopPropagation()}
@@ -537,15 +575,16 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
               key={color.key}
               variant="ghost"
               size="icon"
-              className="h-9 w-9 rounded-full p-1"
+              className="h-10 w-10 rounded-full p-1 active:scale-90 transition-transform"
               aria-label={`Highlight in ${color.label}`}
+              aria-pressed={selectionColor === color.key}
               title={`Highlight in ${color.label}`}
               data-testid={`markdown-highlight-${color.key}`}
               onClick={() => { void handleApplyHighlight(color.key); }}
             >
               <span
                 aria-hidden="true"
-                className="size-6 rounded-full border border-foreground/15 shadow-inner"
+                className={`size-7 rounded-full border shadow-inner ${selectionColor === color.key ? "border-foreground/70 ring-2 ring-foreground/60 ring-offset-2 ring-offset-card" : "border-foreground/15"}`}
                 style={{ backgroundColor: color.swatch }}
               />
             </Button>
@@ -554,16 +593,50 @@ export default function SmartNotesReader({ markdown, title, onBack, onDownload, 
             <Button
               variant="ghost"
               size="icon"
-              className="h-9 w-9 rounded-full"
+              className="h-10 w-10 rounded-full"
               aria-label="Remove highlight"
               title="Remove highlight"
               onClick={() => { void handleRemoveHighlight(); }}
             >
-              <X className="h-4 w-4" />
+              {fresh ? <X className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
             </Button>
           )}
         </div>
-      )}
+        );
+      })()}
+
+      <Sheet open={notesOpen} onOpenChange={setNotesOpen}>
+        <SheetContent
+          side="bottom"
+          aria-labelledby={notesTitleId}
+          overlayClassName="z-[78]"
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          className="z-[79] flex h-[82dvh] max-h-[720px] flex-col rounded-t-2xl p-0 [&>button:last-child]:hidden"
+        >
+          <SheetTitle id={notesTitleId} className="sr-only">Notes</SheetTitle>
+          <button
+            type="button"
+            onClick={() => setNotesOpen(false)}
+            aria-label="Close notes"
+            className="absolute -top-[52px] left-1/2 z-10 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full border bg-background text-foreground shadow-lg active:scale-95 transition-transform"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <div className="flex shrink-0 justify-center pb-1 pt-2">
+            <span className="h-1 w-9 rounded-full bg-muted-foreground/30" />
+          </div>
+          <div className="min-h-0 flex-1">
+            <Suspense fallback={<div className="space-y-3 p-4" aria-hidden><div className="h-5 w-1/3 animate-pulse rounded bg-muted" /><div className="h-4 w-full animate-pulse rounded bg-muted" /><div className="h-4 w-5/6 animate-pulse rounded bg-muted" /></div>}>
+              <NotesPanel
+                itemId={noteItemId}
+                title={title}
+                onOpenLink={onOpenLink}
+                onClose={() => setNotesOpen(false)}
+              />
+            </Suspense>
+          </div>
+        </SheetContent>
+      </Sheet>
 
       {/* AutoScroll FAB */}
       <AutoScrollFab

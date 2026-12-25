@@ -35,6 +35,27 @@ describe("Markdown reader floating controls", () => {
     expect(hidden(bar())).toBe(true);
   });
 
+  it("shows the title once per opening, not when the toolbar returns later", () => {
+    const renderReader = () => render(
+      <SmartNotesReader title="zoology_Recall" markdown="Page text" onBack={() => {}} />,
+      { reactStrictMode: true },
+    );
+    const first = renderReader();
+    expect(screen.getByRole("button", { name: "zoology_Recall" })).toBeInTheDocument();
+
+    wait(3000);
+    expect(screen.queryByRole("button", { name: "zoology_Recall" })).toBeNull();
+    expect(hidden(bar())).toBe(true);
+
+    tap(screen.getByText("Page text"));
+    expect(hidden(bar())).toBe(false);
+    expect(screen.queryByRole("button", { name: "zoology_Recall" })).toBeNull();
+
+    first.unmount();
+    renderReader();
+    expect(screen.getByRole("button", { name: "zoology_Recall" })).toBeInTheDocument();
+  });
+
   it("toggles on a page tap", () => {
     open();
     tap(screen.getByText("Page text"));
@@ -48,7 +69,7 @@ describe("Markdown reader floating controls", () => {
     ["wheel", () => fireEvent.wheel(screen.getByText("Page text"))],
     ["scroll", () => fireEvent.scroll(screen.getByText("Page text").closest("[data-autoscroll-screen-pages]")!)],
     ["key press", () => fireEvent.keyDown(window, { key: "ArrowDown" })],
-    ["button tap", () => fireEvent.pointerDown(screen.getByLabelText("Copy markdown"))],
+    ["button tap", () => fireEvent.pointerDown(screen.getByLabelText("Save Smart Notes"))],
   ])("restarts the three seconds on a %s", (_name, activity) => {
     open();
     wait(2000);
