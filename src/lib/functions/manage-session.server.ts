@@ -20,15 +20,15 @@ Deno.serve(async (req) => {
     });
   }
 
-  // Anon client to verify the user's JWT
-  const anonClient = createClient(
+  // Keep the user's JWT on the client so table access is constrained by RLS.
+  const userClient = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_ANON_KEY")!,
     { global: { headers: { Authorization: authHeader } } }
   );
 
   const token = authHeader.replace("Bearer ", "");
-  const { data: claimsData, error: authError } = await anonClient.auth.getClaims(token);
+  const { data: claimsData, error: authError } = await userClient.auth.getClaims(token);
   const userId = claimsData?.claims?.sub as string | undefined;
   if (authError || !userId) {
     return new Response(JSON.stringify({ error: "Unauthorized" }), {
@@ -37,11 +37,10 @@ Deno.serve(async (req) => {
     });
   }
 
-  // Service role client for privileged operations (bypass RLS)
-  const admin = createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
-  );
+  // Session operations use the verified user's JWT instead of a service key.
+  // Existing user_sessions policies allow each user to manage only their own rows,
+  // while admin-only operations remain guarded by has_role() and RLS.
+  const sessionClient = userClient;
 
   const body = await req.json().catch(() => ({}));
   const { action, session_token, session_id, device_type, user_agent } = body;
@@ -49,7 +48,7 @@ Deno.serve(async (req) => {
   // ── CREATE ──────────────────────────────────────────────────────────────────
   if (action === "create") {
     // 1. Count current active sessions
-    const { data: activeSessions, error: listError } = await admin
+    const { data: activeSessions, error: listError } = await sessionClient
       .from("user_sessions")
       .select("id, session_token, logged_in_at")
       .eq("user_id", userId)
@@ -67,14 +66,14 @@ Deno.serve(async (req) => {
       const oldest = sessions[0];
 
       // Mark as inactive
-      await admin
+      await sessionClient
         .from("user_sessions")
         .update({ is_active: false, expires_at: new Date().toISOString() })
         .eq("id", oldest.id);
 
       // Broadcast force_logout to the evicted device via Realtime
       try {
-        await admin
+        await sessionClient
           .channel(`session:${userId}`)
           .send({
             type: "broadcast",
@@ -88,7 +87,7 @@ Deno.serve(async (req) => {
 
     // 3. Insert new session
     const newToken = crypto.randomUUID();
-    const { data: newSession, error: insertError } = await admin
+    const { data: newSession, error: insertError } = await sessionClient
       .from("user_sessions")
       .insert({
         user_id: userId,
@@ -129,7 +128,7 @@ Deno.serve(async (req) => {
     }
 
 
-    const { error } = await admin
+    const { error } = await sessionClient
       .from("user_sessions")
       .update({ last_active_at: new Date().toISOString() })
       .eq("session_token", session_token)
@@ -152,7 +151,7 @@ Deno.serve(async (req) => {
   // ── TERMINATE ───────────────────────────────────────────────────────────────
   if (action === "terminate") {
     // Admin can terminate any session; regular user can only terminate their own
-    const { data: isAdminResult } = await admin.rpc("has_role", {
+    const { data: isAdminResult } = await sessionClient.rpc("has_role", {
       _user_id: userId,
       _role: "admin",
     });
@@ -167,7 +166,7 @@ Deno.serve(async (req) => {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
-      const { data: row } = await admin
+      const { data: row } = await sessionClient
         .from("user_sessions")
         .select("session_token")
         .eq("id", session_id)
@@ -182,7 +181,7 @@ Deno.serve(async (req) => {
       });
     }
 
-    let query = admin
+    let query = sessionClient
       .from("user_sessions")
       .update({ is_active: false, expires_at: new Date().toISOString() })
       .eq("session_token", tokenToTerminate);
@@ -207,14 +206,14 @@ Deno.serve(async (req) => {
 
     // Broadcast force_logout so the evicted device logs out immediately
     try {
-      const { data: sessionData } = await admin
+      const { data: sessionData } = await sessionClient
         .from("user_sessions")
         .select("user_id")
         .eq("session_token", tokenToTerminate)
         .single();
 
       const targetUserId = sessionData?.user_id ?? userId;
-      await admin
+      await sessionClient
         .channel(`session:${targetUserId}`)
         .send({
           type: "broadcast",
@@ -238,7 +237,7 @@ Deno.serve(async (req) => {
       });
     }
 
-    const { data } = await admin
+    const { data } = await sessionClient
       .from("user_sessions")
       .select("is_active, expires_at")
       .eq("session_token", session_token)
